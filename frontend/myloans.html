@@ -178,24 +178,9 @@
       <button class="btn btn-secondary" onclick="closeStartModal()">Cancel</button>
     </div>
 
-    <!-- Step 1a: Trinity Wall -->
-    <div id="modal-step-twall" style="display:none">
-      <div class="step-label">Step 1 — What are you doing at the wall?</div>
-      <div style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-bottom:1rem">
-        <div class="locker-btn" id="trinity-rope" onclick="toggleTrinity('rope')" style="flex:1;min-width:130px">
-          <span class="icon">🧗</span><span class="name">Rope Climb</span>
-          <div style="font-size:0.7rem;color:var(--muted);margin-top:0.2rem">Top + Bottom locker</div>
-        </div>
-      </div>
-      <p style="font-size:0.8rem;color:var(--muted);margin-bottom:1rem">T-wall loans are 1 day and auto-close after 24 hours.</p>
-      <div style="display:flex;gap:0.75rem">
-        <button class="btn btn-primary" onclick="modalNextToLoan()">Next →</button>
-        <button class="btn btn-secondary" onclick="backToLocation()">← Back</button>
-      </div>
-      <div class="alert alert-error" id="modal-err-lockers" style="margin-top:0.75rem"></div>
-    </div>
+    <div class="alert alert-error" id="modal-err-location" style="margin-top:0.75rem"></div>
 
-    <!-- Step 1b: Outside lockers -->
+    <!-- Step 1: Outside lockers -->
     <div id="modal-step-lockers" style="display:none">
       <div class="step-label">Step 1 — Which lockers will you use?</div>
       <div class="locker-grid">
@@ -207,6 +192,9 @@
         </div>
         <div class="locker-btn" data-locker="bottom" onclick="toggleLocker(this)">
           <span class="icon">📦</span><span class="name">Bottom Locker</span>
+        </div>
+        <div class="locker-btn" data-locker="pad" onclick="toggleLocker(this)">
+          <span class="icon">🛏️</span><span class="name">Pad Stash</span>
         </div>
       </div>
       <div class="form-group">
@@ -501,13 +489,9 @@
   }
 
   // ── Start Loan Modal ───────────────────────────────────────────────────────
-  let currentLoanMode = null; // 'inside' | 'outside'
-
   function openStartModal() {
     pendingNewLoanId = null;
-    currentLoanMode = null;
     document.querySelectorAll(".locker-btn").forEach(b => b.classList.remove("selected"));
-    document.getElementById("trinity-rope").classList.remove("selected");
     const today = new Date();
     const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
     const nextWeek = new Date(today); nextWeek.setDate(nextWeek.getDate() + 7);
@@ -516,10 +500,9 @@
     document.getElementById("modal-end-date").min = dateValue(today);
     document.getElementById("modal-start-date").value = dateValue(today);
     document.getElementById("modal-end-date").value = dateValue(nextWeek);
-    document.getElementById("modal-err-lockers").style.display = "none";
+    document.getElementById("modal-err-location").style.display = "none";
     document.getElementById("modal-step-disclaimer").style.display = "block";
     document.getElementById("modal-step-location").style.display  = "none";
-    document.getElementById("modal-step-twall").style.display     = "none";
     document.getElementById("modal-step-lockers").style.display   = "none";
     document.getElementById("modal-step-codes").style.display     = "none";
     document.getElementById("modal-door-code-row").style.display = "none";
@@ -534,20 +517,28 @@
     document.getElementById("modal-step-location").style.display   = "block";
   }
 
-  function chooseLocation(mode) {
-    currentLoanMode = mode;
+  async function chooseLocation(mode) {
     document.getElementById("loc-inside").classList.toggle("selected-inside",  mode === "inside");
     document.getElementById("loc-outside").classList.toggle("selected-outside", mode === "outside");
-    document.getElementById("modal-step-location").style.display = "none";
     if (mode === "inside") {
-      document.getElementById("modal-step-twall").style.display   = "block";
+      const errEl = document.getElementById("modal-err-location");
+      errEl.style.display = "none";
+      try {
+        const loan = await apiFetch("/loans", {
+          method:"POST",
+          body: JSON.stringify({ lockers: ["outdoor", "top", "bottom"], days: 1, loan_type: "twall" })
+        });
+        applyLoan(loan);
+        document.getElementById("modal-step-location").style.display = "none";
+        showCreatedLoan(loan);
+      } catch (e) { showError(errEl, e.message); }
     } else {
+      document.getElementById("modal-step-location").style.display = "none";
       document.getElementById("modal-step-lockers").style.display = "block";
     }
   }
 
   function backToLocation() {
-    document.getElementById("modal-step-twall").style.display   = "none";
     document.getElementById("modal-step-lockers").style.display = "none";
     document.getElementById("modal-step-location").style.display = "block";
   }
@@ -560,65 +551,50 @@
     el.classList.toggle("selected");
   }
 
-  function toggleTrinity(type) {
-    const ropeBtn    = document.getElementById("trinity-rope");
-    if (type === "rope") ropeBtn.classList.toggle("selected");
-  }
-
   async function modalNextToLoan() {
-    const isTwall = currentLoanMode === "inside";
     let selected, days, start_date, errEl;
-
-    if (isTwall) {
-      errEl = document.getElementById("modal-err-lockers");
-      errEl.style.display = "none";
-      const ropeOn    = document.getElementById("trinity-rope").classList.contains("selected");
-      selected = [];
-      if (ropeOn)    selected.push("top", "bottom");
-      if (!selected.length) return showError(errEl, "Select Rope Climb.");
-      days = 1;
-    } else {
-      errEl = document.getElementById("modal-err-lockers-outside");
-      errEl.style.display = "none";
-      selected = [...document.querySelectorAll(".locker-btn[data-locker].selected")]
-        .map(b => b.dataset.locker).filter(Boolean);
-      const start = document.getElementById("modal-start-date").value;
-      const end = document.getElementById("modal-end-date").value;
-      if (!selected.length) return showError(errEl, "Select at least one locker.");
-      if (!start || !end) return showError(errEl, "Choose a start and end date.");
-      const startAt = new Date(`${start}T00:00:00`);
-      const endAt = new Date(`${end}T00:00:00`);
-      if (endAt < startAt) return showError(errEl, "The end date cannot be before the start date.");
-      // A same-day booking is one day; later end dates use the date range.
-      days = Math.max(1, Math.round((endAt - startAt) / 86400000));
-      if (days > 14) return showError(errEl, "Outdoor loans can be up to 14 days.");
-      // Keep the selected calendar date stable across timezone conversion.
-      start_date = `${start}T00:00:00`;
-    }
+    errEl = document.getElementById("modal-err-lockers-outside");
+    errEl.style.display = "none";
+    selected = [...document.querySelectorAll(".locker-btn[data-locker].selected")]
+      .map(b => b.dataset.locker).filter(Boolean);
+    const start = document.getElementById("modal-start-date").value;
+    const end = document.getElementById("modal-end-date").value;
+    if (!selected.length) return showError(errEl, "Select at least one locker.");
+    if (!start || !end) return showError(errEl, "Choose a start and end date.");
+    const startAt = new Date(`${start}T00:00:00`);
+    const endAt = new Date(`${end}T00:00:00`);
+    if (endAt < startAt) return showError(errEl, "The end date cannot be before the start date.");
+    // A same-day booking is one day; later end dates use the date range.
+    days = Math.max(1, Math.round((endAt - startAt) / 86400000));
+    if (days > 14) return showError(errEl, "Outdoor loans can be up to 14 days.");
+    // Keep the selected calendar date stable across timezone conversion.
+    start_date = `${start}T00:00:00`;
 
     try {
       const loan = await apiFetch("/loans", {
         method:"POST",
-        body: JSON.stringify({ lockers: selected, days, start_date, loan_type: isTwall ? "twall" : "standard" })
+        body: JSON.stringify({ lockers: selected, days, start_date, loan_type: "standard" })
       });
       applyLoan(loan);
-      document.getElementById("modal-step-twall").style.display   = "none";
       document.getElementById("modal-step-lockers").style.display = "none";
-
-      if (loan.status === "pending_review") {
-        document.getElementById("modal-step-review").style.display = "block";
-      } else {
-        document.getElementById("modal-step-codes").style.display = "block";
-        document.getElementById("modal-due-date").textContent = new Date(loan.due_date).toLocaleDateString();
-        document.getElementById("modal-codes-grid").innerHTML = Object.entries(loan.locker_codes || {}).map(([locker, code]) => `
-          <div class="code-card"><div class="locker-name">${LOCKER_LABELS[locker] || locker}</div><div class="code">${code}</div></div>
-        `).join("");
-        if (loan.door_code) {
-          document.getElementById("modal-door-code").textContent = loan.door_code;
-          document.getElementById("modal-door-code-row").style.display = "block";
-        }
-      }
+      showCreatedLoan(loan);
     } catch (e) { showError(errEl, e.message); }
+  }
+
+  function showCreatedLoan(loan) {
+    if (loan.status === "pending_review") {
+      document.getElementById("modal-step-review").style.display = "block";
+    } else {
+      document.getElementById("modal-step-codes").style.display = "block";
+      document.getElementById("modal-due-date").textContent = new Date(loan.due_date).toLocaleDateString();
+      document.getElementById("modal-codes-grid").innerHTML = Object.entries(loan.locker_codes || {}).map(([locker, code]) => `
+        <div class="code-card"><div class="locker-name">${LOCKER_LABELS[locker] || locker}</div><div class="code">${code}</div></div>
+      `).join("");
+      if (loan.door_code) {
+        document.getElementById("modal-door-code").textContent = loan.door_code;
+        document.getElementById("modal-door-code-row").style.display = "block";
+      }
+    }
   }
 
   // ── Item logging ─────────────────────────────────────────────────────────

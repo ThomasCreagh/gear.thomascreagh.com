@@ -95,7 +95,9 @@ def create_loan(
             raise HTTPException(status_code=400, detail="Outdoor bookings cannot start in the past")
     due_date = start_date + timedelta(days=days)
     initial_status = "active" if current_user.auto_approve else "pending_review"
-    codes = get_locker_codes(db, [*loan.lockers, TWALL_DOOR_LOCKER])
+    # Pads are taken from the open stash, so they never require a locker code.
+    code_lockers = [locker for locker in loan.lockers if locker != "pad"]
+    codes = get_locker_codes(db, [*code_lockers, TWALL_DOOR_LOCKER])
     locker_codes = {locker: codes[locker] for locker in loan.lockers if locker in codes}
 
     db_loan = models.Loan(

@@ -86,6 +86,42 @@ class LoanPerformanceTests(unittest.TestCase):
         self.assertEqual(loan.door_code, "door")
         self.assertEqual(len([s for s in self.selects() if "FROM locker_codes" in s]), 1)
 
+    def test_twall_loan_includes_outdoor_locker_code(self):
+        self.db.add_all([
+            models.LockerCode(locker="outdoor", code="outdoor-code"),
+            models.LockerCode(locker="top", code="top-code"),
+            models.LockerCode(locker="bottom", code="bottom-code"),
+        ])
+        self.db.commit()
+
+        loan = loans.create_loan(
+            schemas.LoanCreate(
+                lockers=["outdoor", "top", "bottom"], days=1, loan_type="twall"
+            ),
+            self.db,
+            self.user,
+        )
+
+        self.assertEqual(loan.locker_codes, {
+            "outdoor": "outdoor-code",
+            "top": "top-code",
+            "bottom": "bottom-code",
+        })
+
+    def test_pad_stash_loan_only_receives_door_code(self):
+        self.db.add_all([
+            models.LockerCode(locker="pad", code="should-not-be-shown"),
+            models.LockerCode(locker="twall_door", code="door-code"),
+        ])
+        self.db.commit()
+
+        loan = loans.create_loan(
+            schemas.LoanCreate(lockers=["pad"], days=1), self.db, self.user
+        )
+
+        self.assertIsNone(loan.locker_codes)
+        self.assertEqual(loan.door_code, "door-code")
+
     def test_edit_batches_item_reads_and_preserves_availability(self):
         self.db.query(models.Item).filter(models.Item.id.in_([1, 2, 3])).update({"available": False})
         self.db.commit()

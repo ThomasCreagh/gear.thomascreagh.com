@@ -139,8 +139,6 @@
     <input type="text" id="edit-mfg" placeholder="e.g. 2018">
     <label>Condition Notes</label>
     <input type="text" id="edit-condition">
-    <label>Borrowed By (email)</label>
-    <input type="text" id="edit-borrowed" placeholder="user@tcd.ie">
     <div class="modal-actions">
       <button class="btn btn-primary" onclick="saveEdit()">Save</button>
       <button class="btn btn-secondary" onclick="closeEdit()">Cancel</button>
@@ -188,8 +186,6 @@
     <input class="admin-search" id="users-search" type="search" placeholder="Search users…" aria-label="Search users"
       oninput="filterTableRows('users-table', this.value)">
     <div class="card">
-      <input class="admin-search" id="groups-search" type="search" placeholder="Search groups…" aria-label="Search gear groups"
-        oninput="filterTableRows('groups-table', this.value)">
       <table>
         <thead><tr><th>Name</th><th>Email</th><th>Approved</th><th>Auto-approve</th><th>Locked</th><th>Actions</th></tr></thead>
         <tbody id="users-table"></tbody>
@@ -258,10 +254,6 @@
         <div class="form-group">
           <label>Condition Notes</label>
           <input type="text" id="new-item-condition" placeholder="e.g. good, worn sheath">
-        </div>
-        <div class="form-group">
-          <label>Borrowed By Email <span style="font-size:0.75rem;color:var(--muted)">(if already out)</span></label>
-          <input type="text" id="new-item-borrowed" placeholder="user@tcd.ie">
         </div>
       </div>
       <button type="button" class="btn btn-primary" onclick="createItem()">Add Item</button>
@@ -735,7 +727,6 @@
     document.getElementById("edit-locker").value = i.locker || '';
     document.getElementById("edit-mfg").value = i.manufactured_date || '';
     document.getElementById("edit-condition").value = i.condition_notes || '';
-    document.getElementById("edit-borrowed").value = i.borrowed_by_email || '';
     document.getElementById("edit-modal").classList.add("open");
   }
 
@@ -754,7 +745,6 @@
       locker: document.getElementById("edit-locker").value || null,
       manufactured_date: document.getElementById("edit-mfg").value.trim() || null,
       condition_notes: document.getElementById("edit-condition").value.trim() || null,
-      borrowed_by_email: document.getElementById("edit-borrowed").value.trim() || null,
     };
     Object.keys(payload).forEach(k => payload[k] === null && delete payload[k]);
     try {
@@ -775,19 +765,17 @@
     const locker = document.getElementById("new-item-locker").value || null;
     const manufactured_date = document.getElementById("new-item-mfg").value.trim() || null;
     const condition_notes = document.getElementById("new-item-condition").value.trim() || null;
-    const borrowed_by_email = document.getElementById("new-item-borrowed").value.trim() || null;
     const image = document.getElementById("new-item-image").files[0];
     if (!name) return msg("Name is required.", true);
     try {
       const item = await apiFetch("/items", { method: "POST", body: JSON.stringify({
         name, description, tag, category, locker,
-        manufactured_date, condition_notes, borrowed_by_email,
-        available: borrowed_by_email ? false : true,
+        manufactured_date, condition_notes,
       })});
       if (image) await uploadItemImage(item.id, image);
       msg("✓ Item added.");
       // Clear form fields
-      ["new-item-name","new-item-desc","new-item-mfg","new-item-condition","new-item-borrowed"]
+      ["new-item-name","new-item-desc","new-item-mfg","new-item-condition"]
         .forEach(id => document.getElementById(id).value = "");
       document.getElementById("new-item-category").value = "";
       document.getElementById("new-item-locker").value = "";
