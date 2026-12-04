@@ -33,6 +33,14 @@ def send_account_created(email: str, password: str):
     """)
 
 
+def send_password_reset(email: str, link: str):
+    send_email(email, "Reset your Gear password", f"""
+        <p>Someone asked to reset the password for your account at gear.thomascreagh.com.</p>
+        <p><a href="{link}">Choose a new password</a></p>
+        <p>This link works once and expires in an hour. If you didn't ask for this, you can ignore this email.</p>
+    """)
+
+
 def send_loan_pending_admin(user_email: str, items: list):
     items_html = "".join(f"<li>{i}</li>" for i in items)
     send_email(ADMIN_EMAIL, "New Gear Borrow Request", f"""

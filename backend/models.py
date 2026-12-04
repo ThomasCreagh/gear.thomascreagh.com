@@ -22,6 +22,19 @@ class User(Base):
     audit_logs = relationship("AuditLog", back_populates="user")
 
 
+class PasswordResetToken(Base):
+    """Single-use, time-limited link for a self-service password reset."""
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    # SHA-256 of the emailed token; the raw token is never stored.
+    token_hash = Column(String, unique=True, index=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime)
+
+
 class Item(Base):
     __tablename__ = "items"
 

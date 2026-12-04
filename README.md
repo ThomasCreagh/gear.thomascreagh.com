@@ -12,7 +12,7 @@ A web-based gear borrowing and return system for [gear.thomascreagh.com](http://
 - Automatic audit logging of all actions
 - Admin dashboard for Tom (approve requests, manage users, and manage gear)
 - Email notifications via self-hosted mail server (gear@thomascreagh.com)
-- Password reset handled in person with Tom
+- Self-service password reset by emailed link (rate limited), or in person with Tom
 
 ---
 
@@ -91,8 +91,10 @@ gear-renting/
 3. Credentials sent to user via gear@thomascreagh.com
 
 ### Password reset
-- User requests reset in person with Tom
-- Tom handles password resets in person after confirming the member's identity
+- User selects "Forgot password?" on the login page and enters their email
+- If the account exists, a single-use link (valid 1 hour) is emailed; the response is the same either way
+- Each account gets at most 3 reset emails per hour
+- Tom can still reset a password from the admin panel after confirming the member's identity in person
 
 ### What Tom does weekly
 - Updates public code on the locker
@@ -104,6 +106,8 @@ gear-renting/
 | Method | Endpoint | Description |
 |---|---|---|
 | POST | `/auth/login` | Login, returns JWT |
+| POST | `/auth/forgot-password` | Email a password reset link (rate limited) |
+| POST | `/auth/reset-password` | Set a new password with a reset token |
 | GET | `/items` | List available gear |
 | POST | `/loans` | Request to borrow items |
 | POST | `/loans/{id}/return` | Return items |
@@ -224,8 +228,10 @@ verification. Optional frontend request/state checks use Node's built-in runner:
 node --test frontend/tests/loans.test.cjs
 ```
 
-Account creation, password resets, and overdue reminders still send email before
+Account creation, admin password resets, and overdue reminders still send email before
 responding. Those actions can be delayed by SMTP; moving them to a durable job queue
 would be a separate change to email delivery behaviour. Loan actions do not send
 email. Database indexes and hosting/network latency should be investigated against
 the deployed database if server timings remain high.
+
+mostly written by ai
