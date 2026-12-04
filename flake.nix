@@ -19,7 +19,7 @@
           uvicorn
           sqlalchemy
           psycopg2
-          python-jose
+          pyjwt
           cryptography
           passlib
           bcrypt

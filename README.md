@@ -22,7 +22,7 @@ A web-based gear borrowing and return system for [gear.thomascreagh.com](http://
 |---|---|
 | Backend | Python, FastAPI |
 | Database | PostgreSQL |
-| Auth | JWT (python-jose) |
+| Auth | JWT (PyJWT) |
 | Email | smtplib (self-hosted SMTP) |
 | Frontend | HTML, CSS, Vanilla JS |
 
@@ -161,7 +161,7 @@ fastapi
 uvicorn
 sqlalchemy
 psycopg2-binary
-python-jose[cryptography]
+PyJWT
 passlib[bcrypt]
 pydantic[email]
 python-dotenv
