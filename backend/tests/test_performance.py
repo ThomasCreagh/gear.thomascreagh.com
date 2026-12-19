@@ -166,7 +166,7 @@ class LoanPerformanceTests(unittest.TestCase):
         self.assertEqual(self.db.get(models.Loan, 1).status, "active")
 
     def test_photo_response_includes_replacement(self):
-        result = loans.upload_photo(1, "top", "return", UploadFile(filename="photo.jpg", file=io.BytesIO(b"photo")), self.db, self.user)
+        result = loans.upload_photo(1, "top", "return", UploadFile(filename="photo.jpg", file=io.BytesIO(b"\xff\xd8\xff\xe0photo")), self.db, self.user)
         self.assertEqual(len(result["loan"].photos), 1)
         self.assertEqual(result["loan"].photos[0].file_path, result["path"])
 

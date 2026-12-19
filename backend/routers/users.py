@@ -30,7 +30,7 @@ def login(request: schemas.LoginRequest, db: Session = Depends(get_db)):
     user = find_user_by_email(db, request.email)
     if not user or not verify_password(request.password, user.password_hash):
         raise HTTPException(
-            status_code=401, detail="Invalid email or password")
+            status_code=401, detail="Incorrect email or password")
 
     token = create_access_token({"sub": str(user.id)})
 

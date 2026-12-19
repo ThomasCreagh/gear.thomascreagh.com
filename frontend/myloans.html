@@ -368,7 +368,7 @@
     if (loan.loan_type === "twall") return renderTwallLoan(loan);
 
     const isPendingReview = loan.status === "pending_review";
-    const due    = loan.due_date ? new Date(loan.due_date).toLocaleDateString() : "—";
+    const due    = formatDueDate(loan.due_date);
     const overdue = loan.due_date && !isPendingReview && new Date(loan.due_date) < new Date();
     const lockerList = (loan.lockers || []).map(l => LOCKER_LABELS[l] || l).join(", ") || "—";
     const doorCodeHtml = !isPendingReview && loan.door_code ? `<div class="step-block"><div class="step-label">Trinity Wall door code</div><div class="code-card"><div class="code">${loan.door_code}</div></div></div>` : "";
@@ -429,7 +429,7 @@
                  ? `<span class="badge badge-green">Uploaded ✓</span>`
                  : `<p style="font-size:0.75rem;color:var(--danger);margin-bottom:0.4rem">Required before confirming return</p>
                     <label class="btn btn-sm btn-secondary" style="cursor:pointer" onclick="event.preventDefault(); event.stopPropagation(); return choosePhotoSource(this.querySelector('input'))">Upload
-                      <input type="file" accept="image/*" style="display:none" onclick="event.stopPropagation()" onchange="uploadPhoto(${loan.id},'${locker}','return',this)">
+                      <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none" onclick="event.stopPropagation()" onchange="uploadPhoto(${loan.id},'${locker}','return',this)">
                     </label>`}
              </div>`;
            }).join("")}
@@ -467,7 +467,7 @@
   }
 
   function renderPastLoan(loan) {
-    const due      = loan.due_date ? new Date(loan.due_date).toLocaleDateString() : "—";
+    const due      = formatDueDate(loan.due_date);
     const returned = loan.returned_at ? new Date(loan.returned_at).toLocaleDateString() : null;
     const lockerList = (loan.lockers || []).map(l => LOCKER_LABELS[l] || l).join(", ") || "—";
     const names    = (loan.item_ids || []).map(itemName).join(", ") || "No items logged";
@@ -564,8 +564,8 @@
     const startAt = new Date(`${start}T00:00:00`);
     const endAt = new Date(`${end}T00:00:00`);
     if (endAt < startAt) return showError(errEl, "The end date cannot be before the start date.");
-    // A same-day booking is one day; later end dates use the date range.
-    days = Math.max(1, Math.round((endAt - startAt) / 86400000));
+    // Both dates are included: the 1st to the 8th is 8 days, due as the 9th starts.
+    days = Math.round((endAt - startAt) / 86400000) + 1;
     if (days > 14) return showError(errEl, "Outdoor loans can be up to 14 days.");
     // Keep the selected calendar date stable across timezone conversion.
     start_date = `${start}T00:00:00`;
@@ -586,7 +586,7 @@
       document.getElementById("modal-step-review").style.display = "block";
     } else {
       document.getElementById("modal-step-codes").style.display = "block";
-      document.getElementById("modal-due-date").textContent = new Date(loan.due_date).toLocaleDateString();
+      document.getElementById("modal-due-date").textContent = formatDueDate(loan.due_date);
       document.getElementById("modal-codes-grid").innerHTML = Object.entries(loan.locker_codes || {}).map(([locker, code]) => `
         <div class="code-card"><div class="locker-name">${LOCKER_LABELS[locker] || locker}</div><div class="code">${code}</div></div>
       `).join("");

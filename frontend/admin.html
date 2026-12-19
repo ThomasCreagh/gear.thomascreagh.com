@@ -16,6 +16,8 @@
     .lightbox.open { display:flex; }
     .lightbox img { max-width:90vw; max-height:80vh; border-radius:var(--radius); }
     .lightbox button { color:white; background:rgba(255,255,255,0.2); border:none; padding:0.5rem 1.2rem; border-radius:var(--radius); cursor:pointer; font-size:1rem; }
+    /* Hidden until the server confirms this is an admin (see init). */
+    body.auth-pending { visibility:hidden; }
     .expandable { display:none; }
     .expandable.open { display:table-row; }
     .expand-row td { background:var(--bg); padding:1rem; }
@@ -76,7 +78,7 @@
     }
   </style>
 </head>
-<body>
+<body class="auth-pending">
 
 <!-- Lightbox -->
 <div class="lightbox" id="lightbox" onclick="closeLightbox()">
@@ -364,7 +366,8 @@
   let itemSort = { key: null, dir: 1 };
 
   async function init() {
-    await requireAdmin();
+    if (!await requireAdmin()) return;
+    document.body.classList.remove("auth-pending");
     await Promise.all([loadUsers(), loadItems(), loadLoans()]);
     await loadGearGroups();
     await loadLockerCodes();
@@ -545,7 +548,7 @@
       <tr style="${i.status !== 'active' ? 'opacity:0.5' : ''}">
         <td data-label="Tag"><span class="badge badge-gray">#${i.tag ?? '—'}</span></td>
         <td data-label="Name">
-          ${i.image_path ? `<img src="/uploads/${i.image_path}" alt="" style="width:38px;height:38px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:0.4rem">` : ''}
+          ${i.image_path ? `<img loading="lazy" decoding="async" src="/uploads/${i.image_path}" alt="" style="width:38px;height:38px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:0.4rem">` : ''}
           ${i.name}
           <div data-item-group-tags="${i.id}" style="display:flex;gap:0.3rem;flex-wrap:wrap;margin-top:0.35rem"></div>
         </td>
@@ -559,7 +562,7 @@
           '<span class="badge badge-green">Active</span>'
         }</td>
         <td data-label="Photo">
-          ${i.image_path ? `<img src="/uploads/${i.image_path}" alt="${i.name}" style="width:42px;height:42px;object-fit:cover;border-radius:4px;display:block;margin-bottom:0.25rem">` : ''}
+          ${i.image_path ? `<img loading="lazy" decoding="async" src="/uploads/${i.image_path}" alt="${i.name}" style="width:42px;height:42px;object-fit:cover;border-radius:4px;display:block;margin-bottom:0.25rem">` : ''}
           <label class="btn btn-sm btn-secondary" style="cursor:pointer" onclick="event.preventDefault(); event.stopPropagation(); return choosePhotoSource(this.querySelector('input'))">${i.image_path ? 'Replace' : 'Upload'}
             <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none" onclick="event.stopPropagation()" onchange="handleItemImageUpload(${i.id}, this)">
           </label>
@@ -618,7 +621,7 @@
         <td data-label="Name"><strong>${group.name}</strong></td>
         <td data-label="Included tags">${group.item_ids.map(groupItemLabel).concat((group.group_ids || []).map(id => `⛺ ${gearGroups.find(g => g.id === id)?.name || `Group #${id}`}`)).join(", ")}</td>
         <td data-label="Photo">
-          ${group.image_path ? `<img src="/uploads/${group.image_path}" alt="${group.name}" style="width:42px;height:42px;object-fit:cover;border-radius:4px;display:block;margin-bottom:0.25rem">` : ''}
+          ${group.image_path ? `<img loading="lazy" decoding="async" src="/uploads/${group.image_path}" alt="${group.name}" style="width:42px;height:42px;object-fit:cover;border-radius:4px;display:block;margin-bottom:0.25rem">` : ''}
           <label class="btn btn-sm btn-secondary" style="cursor:pointer" onclick="event.preventDefault(); event.stopPropagation(); return choosePhotoSource(this.querySelector('input'))">${group.image_path ? 'Replace' : 'Upload'}
             <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none" onclick="event.stopPropagation()" onchange="handleGroupImageUpload(${group.id}, this)">
           </label>
@@ -746,7 +749,7 @@
       manufactured_date: document.getElementById("edit-mfg").value.trim() || null,
       condition_notes: document.getElementById("edit-condition").value.trim() || null,
     };
-    Object.keys(payload).forEach(k => payload[k] === null && delete payload[k]);
+    if (!payload.name) return msg("Name is required.", true);
     try {
       await apiFetch(`/items/${editingId}`, { method: "PUT", body: JSON.stringify(payload) });
       const image = document.getElementById("edit-image").files[0];
@@ -810,8 +813,8 @@
   async function setStatus(id, newStatus) {
     const msgs = { retired: "Retire this item?", missing: "Mark as missing?", active: "Restore this item?" };
     if (!confirm(msgs[newStatus])) return;
-    const payload = { status: newStatus };
-    if (newStatus !== 'active') payload.available = false;
+    // Retired and missing gear can't be borrowed; restored gear can be again.
+    const payload = { status: newStatus, available: newStatus === 'active' };
     await apiFetch(`/items/${id}`, { method: "PUT", body: JSON.stringify(payload) });
     await loadItems();
   }
@@ -831,7 +834,7 @@
     else countEl.style.display = "none";
 
     document.getElementById("loans-table").innerHTML = allLoans.map(loan => {
-      const due = loan.due_date ? new Date(loan.due_date).toLocaleDateString() : "—";
+      const due = formatDueDate(loan.due_date);
       const overdue = loan.due_date && loan.status === "active" && new Date(loan.due_date) < new Date();
       const lockerStr = (loan.lockers || []).map(l => LOCKER_LABELS[l] || l).join(", ");
       const isTwall = loan.loan_type === "twall";
@@ -879,7 +882,7 @@
                   <strong>Return photos:</strong>
                   ${photos.length ? `<div class="photo-grid">${photos.map(p => `
                     <div class="photo-thumb">
-                      <img src="/uploads/${p.file_path.split('/').pop()}" onclick="openLightbox('/uploads/${p.file_path.split('/').pop()}')" title="${LOCKER_LABELS[p.locker] || p.locker}">
+                      <img loading="lazy" decoding="async" src="/uploads/${p.file_path.split('/').pop()}" onclick="openLightbox('/uploads/${p.file_path.split('/').pop()}')" title="${LOCKER_LABELS[p.locker] || p.locker}">
                       <span>${LOCKER_LABELS[p.locker] || p.locker}</span>
                     </div>`).join("")}</div>`
                   : `<span style="color:var(--muted);font-size:0.85rem"> None yet</span>`}

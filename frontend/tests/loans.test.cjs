@@ -11,9 +11,12 @@ function setup() {
   const elements = new Map();
   const context = vm.createContext({
     requireAuth() {},
+    formatDueDate: date => String(date),
     FormData,
     LOCKER_LABELS: { top: 'Top', bottom: 'Bottom' },
     document: {
+      // The start-loan form reads the selected locker buttons.
+      querySelectorAll: () => [{ dataset: { locker: 'top' } }],
       getElementById(id) {
         if (!elements.has(id)) elements.set(id, {
           style: {}, classList: { contains: () => true, remove() {} },
@@ -69,7 +72,10 @@ test('return immediately moves the saved loan to returned and releases its items
 test('creating a loan and closing its modal does not trigger redundant reloads', async () => {
   const { context, requests, run } = setup();
   context.response = { id: 2, status: 'active', item_ids: [], locker_codes: {top: '123'}, due_date: '2026-10-05T12:00:00' };
-  await run('currentLoanMode = "inside"; modalNextToLoan()');
+  await run(`
+    document.getElementById("modal-start-date").value = "2026-10-04";
+    document.getElementById("modal-end-date").value = "2026-10-04";
+    modalNextToLoan()`);
   run('closeStartModal()');
   assert.equal(requests.length, 1);
   assert.equal(run('allLoans[0].id'), 2);

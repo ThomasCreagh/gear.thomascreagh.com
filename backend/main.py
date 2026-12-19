@@ -34,6 +34,8 @@ with engine.begin() as connection:
     # Loans created before the trust-based flow used this intermediate state.
     # They no longer need a locker verification step.
     connection.execute(text("UPDATE loans SET status = 'active' WHERE status = 'pending_verification'"))
+    # Loans awaiting approval used to be given codes; remove any still stored.
+    connection.execute(text("UPDATE loans SET locker_codes = NULL, door_code = NULL WHERE status = 'pending_review'"))
 
 app = FastAPI(title="Gear Renting API", version="1.0.0")
 app.add_middleware(PerformanceMiddleware)

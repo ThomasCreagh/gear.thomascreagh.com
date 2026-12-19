@@ -20,7 +20,8 @@ async function apiFetch(path, options = {}) {
 
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
 
-  if (res.status === 401) {
+  // A 401 from the login form means wrong details, not an expired session.
+  if (res.status === 401 && path !== "/auth/login") {
     clearToken();
     window.location.href = "/index.html";
     return;
@@ -33,7 +34,6 @@ async function apiFetch(path, options = {}) {
 
 async function login(email, password) {
   const body = JSON.stringify({ email, password });
-  console.log("login() fetch body:", body);
   const data = await apiFetch("/auth/login", {
     method: "POST",
     body,
@@ -55,11 +55,25 @@ function requireAuth() {
   if (!getToken()) window.location.href = "/index.html";
 }
 
+// Resolves to the admin user, or null after redirecting everyone else away.
 async function requireAdmin() {
-  requireAuth();
+  if (!getToken()) {
+    window.location.href = "/index.html";
+    return null;
+  }
   const me = await getMe();
-  if (!me.is_admin) window.location.href = "/gear.html";
+  if (!me?.is_admin) {
+    window.location.href = "/gear.html";
+    return null;
+  }
   return me;
+}
+
+// Loans are due at midnight at the start of the day after the last booked
+// day, so show the last day the gear may be kept rather than that midnight.
+function formatDueDate(dueDate) {
+  if (!dueDate) return "—";
+  return new Date(new Date(dueDate).getTime() - 1).toLocaleDateString();
 }
 
 function showError(el, msg) {

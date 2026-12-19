@@ -1,19 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
 from typing import List
-import os
-import shutil
-import uuid
 from config import read_secret
 
 from database import get_db
 import models
 import schemas
 from auth import get_approved_user, get_admin_user
+from services.uploads import save_image
 
 router = APIRouter(prefix="/items", tags=["items"])
 UPLOAD_DIR = read_secret("UPLOAD_DIR", "uploads")
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
 @router.post("/{item_id}/image", response_model=schemas.ItemOut)
@@ -21,15 +18,7 @@ def upload_item_image(item_id: int, image: UploadFile = File(...), db: Session =
     item = db.get(models.Item, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
-    if image.content_type not in ALLOWED_IMAGE_TYPES:
-        raise HTTPException(status_code=400, detail="Upload a JPEG, PNG, WebP, or GIF image")
-    ext = os.path.splitext(image.filename or "")[1].lower() or ".jpg"
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    filename = f"gear-{uuid.uuid4()}{ext}"
-    path = os.path.join(UPLOAD_DIR, filename)
-    with open(path, "wb") as destination:
-        shutil.copyfileobj(image.file, destination)
-    item.image_path = filename
+    item.image_path = save_image(image, UPLOAD_DIR, prefix="gear-")
     db.add(models.AuditLog(user_id=admin.id, action="item_image_uploaded", details=f"Item {item_id}"))
     db.commit()
     db.refresh(item)
@@ -60,15 +49,7 @@ def upload_group_image(group_id: int, image: UploadFile = File(...), db: Session
     group = db.get(models.GearGroup, group_id)
     if not group:
         raise HTTPException(status_code=404, detail="Gear group not found")
-    if image.content_type not in ALLOWED_IMAGE_TYPES:
-        raise HTTPException(status_code=400, detail="Upload a JPEG, PNG, WebP, or GIF image")
-    ext = os.path.splitext(image.filename or "")[1].lower() or ".jpg"
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    filename = f"gear-group-{uuid.uuid4()}{ext}"
-    path = os.path.join(UPLOAD_DIR, filename)
-    with open(path, "wb") as destination:
-        shutil.copyfileobj(image.file, destination)
-    group.image_path = filename
+    group.image_path = save_image(image, UPLOAD_DIR, prefix="gear-group-")
     db.add(models.AuditLog(user_id=admin.id, action="gear_group_image_uploaded", details=f"Gear group {group_id}"))
     db.commit()
     db.refresh(group)
@@ -165,10 +146,14 @@ def update_item(item_id: int, item: schemas.ItemUpdate, db: Session = Depends(ge
     db_item = db.query(models.Item).filter(models.Item.id == item_id).first()
     if not db_item:
         raise HTTPException(status_code=404, detail="Item not found")
-    for k, v in item.dict(exclude_none=True).items():
+    # Apply every field the client sent, including null, so fields can be cleared.
+    changes = item.model_dump(exclude_unset=True)
+    if "name" in changes and not (changes["name"] or "").strip():
+        raise HTTPException(status_code=400, detail="Name is required")
+    for k, v in changes.items():
         setattr(db_item, k, v)
     db.add(models.AuditLog(user_id=admin.id, action="item_updated",
-           details=f"Item {item_id}: {item.dict(exclude_none=True)}"))
+           details=f"Item {item_id}: {changes}"))
     db.commit()
     db.refresh(db_item)
     return db_item

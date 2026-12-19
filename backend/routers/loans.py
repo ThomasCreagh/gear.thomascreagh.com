@@ -3,8 +3,6 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session, selectinload
 from typing import List
 from datetime import datetime, timedelta
-import shutil
-import uuid
 
 from database import get_db
 import models
@@ -13,6 +11,7 @@ from auth import get_approved_user, get_admin_user
 from config import read_secret
 from services.overdue import send_overdue_reminders
 from services.inventory import latest_locker_codes, set_items_available
+from services.uploads import save_image
 
 router = APIRouter(prefix="/loans", tags=["loans"])
 
@@ -23,12 +22,7 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
 def save_photo(file: UploadFile) -> str:
-    ext = file.filename.rsplit(".", 1)[-1] if "." in file.filename else "jpg"
-    filename = f"{uuid.uuid4()}.{ext}"
-    path = f"{UPLOAD_DIR}/{filename}"
-    with open(path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-    return path
+    return f"{UPLOAD_DIR}/{save_image(file, UPLOAD_DIR)}"
 
 
 def get_locker_codes(db: Session, lockers: List[str]) -> dict:
@@ -95,9 +89,14 @@ def create_loan(
             raise HTTPException(status_code=400, detail="Outdoor bookings cannot start in the past")
     due_date = start_date + timedelta(days=days)
     initial_status = "active" if current_user.auto_approve else "pending_review"
+    # Only auto-approved members get codes; manually approved loans are handed
+    # over by an admin, so approval never reveals them either.
     # Pads are taken from the open stash, so they never require a locker code.
-    code_lockers = [locker for locker in loan.lockers if locker != "pad"]
-    codes = get_locker_codes(db, [*code_lockers, TWALL_DOOR_LOCKER])
+    if current_user.auto_approve:
+        code_lockers = [locker for locker in loan.lockers if locker != "pad"]
+        codes = get_locker_codes(db, [*code_lockers, TWALL_DOOR_LOCKER])
+    else:
+        codes = {}
     locker_codes = {locker: codes[locker] for locker in loan.lockers if locker in codes}
 
     db_loan = models.Loan(
@@ -254,6 +253,8 @@ def upload_photo(
         raise HTTPException(
             status_code=400, detail="photo_type must be 'borrow' or 'return'")
 
+    # Save first: a rejected upload must not delete the photo it would replace.
+    path = save_photo(photo)
     existing = db.query(models.LoanPhoto).filter(
         models.LoanPhoto.loan_id == loan_id,
         models.LoanPhoto.locker == locker,
@@ -264,7 +265,6 @@ def upload_photo(
             os.remove(existing.file_path)
         db.delete(existing)
 
-    path = save_photo(photo)
     db.add(models.LoanPhoto(
         loan_id=loan_id,
         locker=locker,
