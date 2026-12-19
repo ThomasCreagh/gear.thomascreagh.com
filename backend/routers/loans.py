@@ -2,14 +2,15 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session, selectinload
 from typing import List
-from datetime import datetime, timedelta
+from datetime import timedelta
+from clock import utcnow
 
 from database import get_db
 import models
 import schemas
-from auth import get_approved_user, get_admin_user
+from auth import get_current_user, get_unlocked_user, get_admin_user
 from config import read_secret
-from services.overdue import send_overdue_reminders
+from services.notifications import notify_loan_request
 from services.inventory import latest_locker_codes, set_items_available
 from services.uploads import save_image
 
@@ -53,12 +54,8 @@ def expand_gear_group(group, db: Session, seen=None, groups_by_id=None):
 def create_loan(
     loan: schemas.LoanCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_approved_user),
+    current_user: models.User = Depends(get_unlocked_user),
 ):
-    if current_user.is_locked:
-        raise HTTPException(
-            status_code=403, detail="Your account is locked due to overdue items.")
-
     loan_type = loan.loan_type or "standard"
     if loan_type not in ("standard", "twall"):
         raise HTTPException(status_code=400, detail="Invalid loan type")
@@ -77,7 +74,23 @@ def create_loan(
         raise HTTPException(
             status_code=400, detail="Select at least one locker")
 
-    now = datetime.utcnow()
+    # Outdoor loans must say where, who with and what climbing; T-wall loans
+    # don't ask, so anything sent is ignored.
+    trip = None
+    if loan_type == "standard":
+        answers = loan.trip or schemas.TripDetails()
+        trip = {
+            "location": answers.location.strip(),
+            "partners": answers.partners.strip(),
+            "climbing": answers.climbing.strip(),
+            "notes": (answers.notes or "").strip() or None,
+        }
+        if not (trip["location"] and trip["partners"] and trip["climbing"]):
+            raise HTTPException(
+                status_code=400,
+                detail="Say where you're going, who with, and what climbing you're doing")
+
+    now = utcnow()
     if loan_type == "twall":
         start_date = now
         days = 1
@@ -88,11 +101,12 @@ def create_loan(
         if start_date.date() < now.date():
             raise HTTPException(status_code=400, detail="Outdoor bookings cannot start in the past")
     due_date = start_date + timedelta(days=days)
-    initial_status = "active" if current_user.auto_approve else "pending_review"
-    # Only auto-approved members get codes; manually approved loans are handed
+    auto_approved = current_user.auto_approves(loan_type)
+    initial_status = "active" if auto_approved else "pending_review"
+    # Only auto-approved loans get codes; manually approved loans are handed
     # over by an admin, so approval never reveals them either.
     # Pads are taken from the open stash, so they never require a locker code.
-    if current_user.auto_approve:
+    if auto_approved:
         code_lockers = [locker for locker in loan.lockers if locker != "pad"]
         codes = get_locker_codes(db, [*code_lockers, TWALL_DOOR_LOCKER])
     else:
@@ -106,6 +120,7 @@ def create_loan(
         due_date=due_date,
         status=initial_status,
         loan_type=loan_type,
+        trip=trip,
         start_date=start_date,
         locker_codes=locker_codes or None,
         door_code=codes.get(TWALL_DOOR_LOCKER),
@@ -118,6 +133,8 @@ def create_loan(
     ))
     db.commit()
     db.refresh(db_loan)
+    if initial_status == "pending_review":
+        notify_loan_request(db, db_loan, current_user)
     return db_loan
 
 
@@ -129,7 +146,7 @@ def update_loan(
     loan_id: int,
     update: schemas.LoanUpdate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_approved_user),
+    current_user: models.User = Depends(get_unlocked_user),
 ):
     loan = db.query(models.Loan).filter(
         models.Loan.id == loan_id,
@@ -142,10 +159,6 @@ def update_loan(
             status_code=400, detail="Can only edit active loans")
 
     changes = []
-
-    if update.due_date is not None:
-        loan.due_date = update.due_date
-        changes.append(f"due_date={update.due_date.strftime('%Y-%m-%d')}")
 
     if update.item_ids is not None:
         removed_ids = set(loan.item_ids) - set(update.item_ids)
@@ -184,7 +197,7 @@ def add_gear_group_to_loan(
     loan_id: int,
     group_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_approved_user),
+    current_user: models.User = Depends(get_unlocked_user),
 ):
     loan = db.query(models.Loan).filter(
         models.Loan.id == loan_id,
@@ -238,7 +251,7 @@ def upload_photo(
     photo_type: str = Form(...),   # borrow | return
     photo: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_approved_user),
+    current_user: models.User = Depends(get_current_user),
 ):
     loan = db.query(models.Loan).filter(
         models.Loan.id == loan_id,
@@ -287,7 +300,7 @@ def upload_photo(
 def return_loan(
     loan_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_approved_user),
+    current_user: models.User = Depends(get_current_user),
 ):
     loan = db.query(models.Loan).filter(
         models.Loan.id == loan_id,
@@ -312,7 +325,7 @@ def return_loan(
                                 ', '.join(labels)}")
 
     loan.status = "returned"
-    loan.returned_at = datetime.utcnow()
+    loan.returned_at = utcnow()
 
     set_items_available(db, loan.item_ids, True)
 
@@ -331,7 +344,7 @@ def return_loan(
 @router.get("/my", response_model=List[schemas.LoanOut])
 def my_loans(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_approved_user),
+    current_user: models.User = Depends(get_current_user),
 ):
     return (
         db.query(models.Loan)
@@ -367,9 +380,11 @@ def deny_loan(
     db: Session = Depends(get_db),
     admin: models.User = Depends(get_admin_user),
 ):
+    # Only requests can be denied: an active loan may already have gear logged
+    # against it, which denying would leave marked as unavailable.
     loan = db.query(models.Loan).filter(models.Loan.id == loan_id).first()
-    if not loan or loan.status not in ("pending_review", "active"):
-        raise HTTPException(status_code=404, detail="Loan not found")
+    if not loan or loan.status != "pending_review":
+        raise HTTPException(status_code=404, detail="No pending request for this loan")
     loan.status = "denied"
     db.add(models.AuditLog(user_id=admin.id,
            action="loan_denied", details=f"Loan {loan_id}"))
@@ -398,7 +413,7 @@ def admin_toggle_return(
         action = "admin_marked_not_returned"
     elif loan.status == "active":
         loan.status = "returned"
-        loan.returned_at = datetime.utcnow()
+        loan.returned_at = utcnow()
         set_items_available(db, loan.item_ids, True)
         action = "admin_marked_returned"
     else:
@@ -410,12 +425,10 @@ def admin_toggle_return(
 
 
 # ---------------------------------------------------------------------------
-# Auto-close T-wall loans older than 24h.
-# Shared by the admin trigger endpoint below and the in-app scheduler in main.py.
-# triggered_by is an admin user id when called manually, None when called by the scheduler.
+# Auto-close T-wall loans older than 24h. Run by the in-app scheduler in main.py.
 # ---------------------------------------------------------------------------
 def run_twall_autoclose(db: Session, triggered_by: int | None = None) -> list[int]:
-    cutoff = datetime.utcnow() - timedelta(hours=24)
+    cutoff = utcnow() - timedelta(hours=24)
     loans = db.query(models.Loan).filter(
         models.Loan.loan_type == "twall",
         models.Loan.status == "active",
@@ -426,7 +439,7 @@ def run_twall_autoclose(db: Session, triggered_by: int | None = None) -> list[in
     closed = []
     for loan in loans:
         loan.status = "returned"
-        loan.returned_at = datetime.utcnow()
+        loan.returned_at = utcnow()
         db.add(models.AuditLog(
             user_id=triggered_by,
             action="twall_autoclosed",
@@ -436,24 +449,3 @@ def run_twall_autoclose(db: Session, triggered_by: int | None = None) -> list[in
 
     db.commit()
     return closed
-
-
-@router.post("/admin/twall-autoclose")
-def twall_autoclose(
-    db: Session = Depends(get_db),
-    admin: models.User = Depends(get_admin_user),
-):
-    closed = run_twall_autoclose(db, triggered_by=admin.id)
-    return {"closed": closed, "count": len(closed)}
-
-
-# ---------------------------------------------------------------------------
-# Send overdue return reminders (call from cron or admin panel daily)
-# ---------------------------------------------------------------------------
-@router.post("/admin/send-overdue-emails")
-def send_overdue_emails(
-    db: Session = Depends(get_db),
-    admin: models.User = Depends(get_admin_user),
-):
-    notified = send_overdue_reminders(db, admin.id)
-    return {"notified": notified, "count": len(notified)}

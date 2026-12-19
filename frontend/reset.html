@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
   <title>Gear — Reset Password</title>
-  <link rel="stylesheet" href="static/style.css">
+  <link rel="stylesheet" href="static/style.css?v=3.0">
 </head>
 <body>
 <div class="login-wrap">
@@ -24,17 +24,11 @@
       <button type="button" class="btn btn-primary" style="width:100%" onclick="requestReset()">Send reset link</button>
     </div>
 
-    <!-- Step 2: opened from the emailed link -->
+    <!-- Step 2: opened from the emailed link. A click (not page load) resets,
+         so email link scanners can't trigger it. -->
     <div id="reset-form" style="display:none">
-      <div class="form-group">
-        <label>New password</label>
-        <input type="password" id="new-password" placeholder="At least 8 characters" autocomplete="new-password">
-      </div>
-      <div class="form-group">
-        <label>Confirm new password</label>
-        <input type="password" id="confirm-password" autocomplete="new-password">
-      </div>
-      <button type="button" class="btn btn-primary" style="width:100%" onclick="confirmReset()">Set password</button>
+      <p>Press the button and we'll email you a new random password.</p>
+      <button type="button" class="btn btn-primary" style="width:100%" onclick="confirmReset()">Email me a new password</button>
     </div>
 
     <p style="margin-top:1rem; text-align:center; font-size:0.8rem">
@@ -42,7 +36,8 @@
     </p>
   </div>
 </div>
-<script src="static/api.js"></script>
+<script src="static/constants.js?v=3.0"></script>
+<script src="static/api.js?v=3.0"></script>
 <script>
   const token = new URLSearchParams(window.location.search).get("token");
   const err = document.getElementById("error");
@@ -75,18 +70,14 @@
   }
 
   async function confirmReset() {
-    const password = document.getElementById("new-password").value;
-    const confirm = document.getElementById("confirm-password").value;
     err.style.display = "none";
-    if (password.length < 8) return showError(err, "Password must be at least 8 characters.");
-    if (password !== confirm) return showError(err, "Passwords don't match.");
     try {
-      await apiFetch("/auth/reset-password", {
+      const data = await apiFetch("/auth/reset-password", {
         method: "POST",
-        body: JSON.stringify({ token, new_password: password }),
+        body: JSON.stringify({ token }),
       });
       document.getElementById("reset-form").style.display = "none";
-      showSuccess("Password changed. You can now log in.");
+      showSuccess(data.message);
     } catch (e) {
       showError(err, e.message);
     }

@@ -1,66 +1,99 @@
+import logging
 import smtplib
+from concurrent.futures import ThreadPoolExecutor
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from html import escape
+
 from config import read_secret
 
+logger = logging.getLogger("uvicorn.error")
+
+# An empty SMTP_HOST turns email off (tests and local development).
 SMTP_HOST = read_secret("SMTP_HOST", "localhost")
 SMTP_PORT = int(read_secret("SMTP_PORT", "587"))
 SMTP_USER = read_secret("SMTP_USER", "gear@thomascreagh.com")
 SMTP_PASS = read_secret("SMTP_PASS", "")
-ADMIN_EMAIL = read_secret("ADMIN_EMAIL", "tom@thomascreagh.com")
+SITE_URL = "https://gear.thomascreagh.com"
+
+# Send in the background so requests never wait on the mail server.
+_outbox = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mail")
 
 
-def send_email(to: str, subject: str, body: str):
+def _deliver(to: str, subject: str, body: str):
     msg = MIMEMultipart()
     msg["From"] = SMTP_USER
     msg["To"] = to
     msg["Subject"] = subject
     msg.attach(MIMEText(body, "html"))
     try:
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30) as server:
             server.starttls()
             server.login(SMTP_USER, SMTP_PASS)
             server.sendmail(SMTP_USER, to, msg.as_string())
-    except Exception as e:
-        print(f"Email error: {e}")
+    except Exception:
+        # Logged rather than emailed to developers: the mail server is what failed.
+        logger.exception("Email to %s failed: %s", to, subject)
+
+
+def send_email(to: str, subject: str, body: str):
+    if not SMTP_HOST:
+        logger.info("Email disabled, not sending to %s: %s", to, subject)
+        return
+    _outbox.submit(_deliver, to, subject, body)
 
 
 def send_account_created(email: str, password: str):
     send_email(email, "Your Gear Account", f"""
-        <p>Your account at gear.thomascreagh.com has been created.</p>
-        <p><b>Email:</b> {email}<br><b>Password:</b> {password}</p>
-        <p>Please log in and change your password.</p>
+        <p>Your account at <a href="{SITE_URL}">gear.thomascreagh.com</a> has been created.</p>
+        <p><b>Email:</b> {escape(email)}<br><b>Password:</b> {escape(password)}</p>
+        <p>If you ever need a new password, use <b>Forgot password?</b> on the login page.</p>
+    """)
+
+
+def send_new_password(email: str, password: str):
+    send_email(email, "Your new Gear password", f"""
+        <p>Your password at <a href="{SITE_URL}">gear.thomascreagh.com</a> has been reset.</p>
+        <p><b>Email:</b> {escape(email)}<br><b>New password:</b> {escape(password)}</p>
     """)
 
 
 def send_password_reset(email: str, link: str):
     send_email(email, "Reset your Gear password", f"""
-        <p>Someone asked to reset the password for your account at gear.thomascreagh.com.</p>
-        <p><a href="{link}">Choose a new password</a></p>
-        <p>This link works once and expires in an hour. If you didn't ask for this, you can ignore this email.</p>
+        <p>Someone asked for a new password for your account at gear.thomascreagh.com.</p>
+        <p><a href="{escape(link)}">Get a new password</a></p>
+        <p>This link works once and expires in an hour. Your current password keeps working until you use it.
+        If you didn't ask for this, you can ignore this email.</p>
     """)
 
 
-def send_loan_pending_admin(user_email: str, items: list):
-    items_html = "".join(f"<li>{i}</li>" for i in items)
-    send_email(ADMIN_EMAIL, "New Gear Borrow Request", f"""
-        <p>{user_email} has requested to borrow gear:</p>
-        <ul>{items_html}</ul>
-        <p>Log in to the admin panel to approve or deny.</p>
+def details_table(rows: list[tuple[str, str]]) -> str:
+    """Label/value rows as an HTML table; values are escaped here."""
+    cells = "".join(
+        f"<tr><th align='left' style='padding-right:1em'>{label}</th><td>{escape(value or '—')}</td></tr>"
+        for label, value in rows)
+    return f"<table>{cells}</table>"
+
+
+def send_loan_request(to: str, borrower: str, rows: list[tuple[str, str]]):
+    send_email(to, f"Gear request from {borrower}", f"""
+        <p>A loan is waiting for approval.</p>
+        {details_table(rows)}
+        <p><a href="{SITE_URL}/admin.html">Open the admin panel</a> to approve or deny it.</p>
     """)
 
 
-def send_overdue_notice(email: str, items: list):
-    items_html = "".join(f"<li>{i}</li>" for i in items)
-    send_email(email, "Gear Return Overdue", f"""
-        <p>Your gear loan is overdue. Please return it as soon as you can.</p>
-        <ul>{items_html}</ul>
-        <p><b>How to return your gear:</b></p>
-        <ol>
-          <li>Log in to <a href="https://gear.thomascreagh.com/myloans.html">My Loans</a>.</li>
-          <li>Open this loan and select <b>Get return codes</b>.</li>
-          <li>Put all of the gear back in its lockers and follow the return steps shown for that loan, including any required photos.</li>
-          <li>Select <b>Return gear</b> to finish the return.</li>
-        </ol>
-        <p>If you need help returning the gear, please contact Tom.</p>
+def send_overdue_summary(to: str, loans: list[list[tuple[str, str]]]):
+    sections = "<hr>".join(details_table(rows) for rows in loans)
+    send_email(to, f"Overdue gear: {len(loans)} loan{'s' if len(loans) != 1 else ''}", f"""
+        <p>These loans are past their due date. Contact the borrowers if appropriate.</p>
+        {sections}
+        <p><a href="{SITE_URL}/admin.html">Open the admin panel</a></p>
+    """)
+
+
+def send_error_report(to: str, summary: str, details: str):
+    send_email(to, f"Gear site error: {summary[:80]}", f"""
+        <p>The gear site hit an unexpected error.</p>
+        <pre style="white-space:pre-wrap">{escape(details)}</pre>
     """)

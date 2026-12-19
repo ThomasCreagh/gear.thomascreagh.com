@@ -1,8 +1,8 @@
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
-from datetime import datetime
+from clock import utcnow
 from database import Base
-from constants import CATEGORIES, CATEGORY_LABELS, ITEM_STATUSES, LOCKERS, LOCKER_LABELS
+from constants import CATEGORIES, CATEGORY_LABELS, ITEM_STATUSES, LOCKERS, LOCKER_LABELS, ROLES
 
 
 class User(Base):
@@ -12,14 +12,31 @@ class User(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     name = Column(String)
     password_hash = Column(String, nullable=False)
-    is_admin = Column(Boolean, default=False)
-    is_approved = Column(Boolean, default=False)
+    # One of constants.ROLES.
+    role = Column(String, nullable=False, default="manual", server_default="manual")
+    # Set by an admin to temporarily stop new loans; never set automatically.
     is_locked = Column(Boolean, default=False)
-    auto_approve = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    # Which emails an admin receives (ignored for other roles).
+    notify_requests = Column(Boolean, nullable=False, default=True, server_default="true")
+    notify_overdue = Column(Boolean, nullable=False, default=True, server_default="true")
+    created_at = Column(DateTime, default=utcnow)
 
     loans = relationship("Loan", back_populates="user")
     audit_logs = relationship("AuditLog", back_populates="user")
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role in ("admin", "developer")
+
+    @property
+    def is_developer(self) -> bool:
+        return self.role == "developer"
+
+    def auto_approves(self, loan_type: str) -> bool:
+        """Whether a new loan of this type starts active, with codes."""
+        if loan_type == "twall":
+            return self.role != "manual"
+        return self.role in ("auto", "admin", "developer")
 
 
 class PasswordResetToken(Base):
@@ -30,7 +47,7 @@ class PasswordResetToken(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     # SHA-256 of the emailed token; the raw token is never stored.
     token_hash = Column(String, unique=True, index=True, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
     expires_at = Column(DateTime, nullable=False)
     used_at = Column(DateTime)
 
@@ -60,9 +77,9 @@ class Item(Base):
     condition_notes = Column(String)
     # email if currently on loan outside system
     borrowed_by_email = Column(String)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow,
-                        onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow,
+                        onupdate=utcnow)
 
 
 class GearGroup(Base):
@@ -75,7 +92,7 @@ class GearGroup(Base):
     image_path = Column(String)
     item_ids = Column(JSON, nullable=False, default=list)
     group_ids = Column(JSON, nullable=False, default=list)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
 
 class Loan(Base):
@@ -94,7 +111,9 @@ class Loan(Base):
     status = Column(String, default="active")
     # standard | twall
     loan_type = Column(String, default="standard")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    # Outdoor loans only: {"location", "partners", "climbing", "notes"}
+    trip = Column(JSON)
+    created_at = Column(DateTime, default=utcnow)
     returned_at = Column(DateTime)
 
     user = relationship("User", back_populates="loans")
@@ -110,7 +129,7 @@ class LoanPhoto(Base):
     locker = Column(String, nullable=False)
     photo_type = Column(String, nullable=False)   # borrow | return
     file_path = Column(String, nullable=False)
-    uploaded_at = Column(DateTime, default=datetime.utcnow)
+    uploaded_at = Column(DateTime, default=utcnow)
 
     loan = relationship("Loan", back_populates="photos")
 
@@ -122,7 +141,7 @@ class AuditLog(Base):
     user_id = Column(Integer, ForeignKey("users.id"))
     action = Column(String, nullable=False)
     details = Column(String)
-    timestamp = Column(DateTime, default=datetime.utcnow)
+    timestamp = Column(DateTime, default=utcnow)
 
     user = relationship("User", back_populates="audit_logs")
 
@@ -134,5 +153,5 @@ class LockerCode(Base):
     id = Column(Integer, primary_key=True, index=True)
     locker = Column(String, nullable=False)
     code = Column(String, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=utcnow)
     updated_by = Column(Integer, ForeignKey("users.id"))

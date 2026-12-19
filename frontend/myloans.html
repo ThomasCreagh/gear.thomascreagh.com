@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — My Loans</title>
-  <link rel="stylesheet" href="static/style.css">
+  <link rel="stylesheet" href="static/style.css?v=3.0">
   <style>
     /* ── Step wizard ── */
     .wizard { display:flex; gap:0.5rem; margin-bottom:1.5rem; flex-wrap:wrap; }
@@ -119,15 +119,7 @@
   </style>
 </head>
 <body>
-<nav>
-  <span class="logo">⛺ Gear</span>
-  <div>
-    <a href="gear.html">Browse</a>
-    <a href="myloans.html" style="font-weight:700">My Loans</a>
-    <a href="about.html">How It Works</a>
-    <a href="#" onclick="logout()">Logout</a>
-  </div>
-</nav>
+<nav id="site-nav"></nav>
 
 <!-- ── Start Loan Modal ── -->
 <div class="modal-overlay" id="start-modal">
@@ -182,7 +174,7 @@
 
     <!-- Step 1: Outside lockers -->
     <div id="modal-step-lockers" style="display:none">
-      <div class="step-label">Step 1 — Which lockers will you use?</div>
+      <div class="step-label">Which lockers will you use?</div>
       <div class="locker-grid">
         <div class="locker-btn" data-locker="outdoor" onclick="toggleLocker(this)">
           <span class="icon">🧗</span><span class="name">Outdoor Locker</span>
@@ -204,6 +196,23 @@
           <span>to</span>
           <input type="date" id="modal-end-date" aria-label="End date">
         </div>
+      </div>
+      <div class="step-label">About your trip</div>
+      <div class="form-group">
+        <label for="trip-location">Where are you going?</label>
+        <input type="text" id="trip-location" placeholder="e.g. Dalkey Quarry">
+      </div>
+      <div class="form-group">
+        <label for="trip-partners">Who are you going with?</label>
+        <input type="text" id="trip-partners" placeholder="Names of your climbing partners">
+      </div>
+      <div class="form-group">
+        <label for="trip-climbing">What climbing are you doing?</label>
+        <input type="text" id="trip-climbing" placeholder="e.g. trad, sport, bouldering">
+      </div>
+      <div class="form-group">
+        <label for="trip-notes">Anything else Tom should know? <span style="color:var(--muted);font-weight:normal">(optional)</span></label>
+        <textarea id="trip-notes" rows="2"></textarea>
       </div>
       <div style="display:flex;gap:0.75rem;margin-top:0.5rem">
         <button class="btn btn-primary" onclick="modalNextToLoan()">Next →</button>
@@ -230,13 +239,9 @@
 
     <!-- Step X: awaiting manual review -->
     <div id="modal-step-review" style="display:none">
-      <div class="step-label">Step 1 — Contact Tom</div>
-      <p style="font-size:0.9rem;line-height:1.6;margin-bottom:1rem">
-        Message Tom on WhatsApp with your reason for renting gear, what you're planning to use it for, and when.
-      </p>
-      <div class="step-label">Step 2 — Awaiting approval</div>
+      <div class="step-label">Awaiting approval</div>
       <p style="font-size:0.9rem;line-height:1.6;margin-bottom:0.75rem">
-        Your request has been sent to Tom for approval. Once approved, you can take and log the items directly.
+        Your request has been sent to Tom for approval. Once approved, you can log the items you take.
       </p>
       <button class="btn btn-primary" onclick="closeStartModal()">Done — I'll wait</button>
     </div>
@@ -260,8 +265,9 @@
   </div>
 </div>
 
-<script src="static/constants.js"></script>
-<script src="static/api.js?v=photo-source-v1"></script>
+<script src="static/constants.js?v=3.0"></script>
+<script src="static/api.js?v=3.0"></script>
+<script src="static/nav.js?v=3.0"></script>
 <script>
   requireAuth();
 
@@ -285,14 +291,16 @@
         apiFetch("/items/groups").catch(() => []),
       ]);
       [allLoans, allItems, gearGroups] = [loans, items, groups];
-      if (me.is_approved) document.getElementById("start-loan-btn").style.display = "inline-block";
+      // Locked accounts can still view and return loans, but not start new ones.
+      if (me.is_locked) showError(document.getElementById("error"), "⚠️ Your account is locked, so you can't start new loans. Contact Tom.");
+      else document.getElementById("start-loan-btn").style.display = "inline-block";
       render();
     } catch (e) { showError(document.getElementById("error"), e.message); }
   }
 
   function itemName(id) {
     const item = allItems.find(i => i.id === id);
-    return item ? (item.tag ? `#${item.tag} ${item.name}` : item.name) : `Item #${id}`;
+    return esc(item ? (item.tag ? `#${item.tag} ${item.name}` : item.name) : `Item #${id}`);
   }
 
   function groupItems(group) {
@@ -332,18 +340,16 @@
 
   function renderTwallLoan(loan) {
     const isPendingReview = loan.status === "pending_review";
-    const doorCodeHtml = !isPendingReview && loan.door_code ? `<div class="step-block"><div class="step-label">Trinity Wall door code</div><div class="code-card"><div class="code">${loan.door_code}</div></div></div>` : "";
+    const doorCodeHtml = !isPendingReview && loan.door_code ? `<div class="step-block"><div class="step-label">Trinity Wall door code</div><div class="code-card"><div class="code">${esc(loan.door_code)}</div></div></div>` : "";
     const twallLabel = "Rope Climb";
     const lockerCodesHtml = !isPendingReview ? Object.entries(loan.locker_codes || {}).map(([locker, code]) =>
-      `<div class="code-card"><div class="locker-name">${LOCKER_LABELS[locker] || locker}</div><div class="code">${code}</div></div>`
+      `<div class="code-card"><div class="locker-name">${LOCKER_LABELS[locker] || locker}</div><div class="code">${esc(code)}</div></div>`
     ).join("") : "";
 
     const codesHtml = isPendingReview
       ? `<div class="step-block">
-           <div class="step-label">Step 1 — Contact Tom</div>
-           <p style="font-size:0.85rem;color:var(--muted);margin-bottom:0.75rem">Message Tom on WhatsApp with your reason for renting gear, what you're planning to use it for, and when.</p>
-           <div class="step-label">Step 2 — Awaiting approval</div>
-           <p style="font-size:0.85rem;color:var(--muted)">Your request has been sent to Tom for approval. Once approved, you can take and log the items directly.</p>
+           <div class="step-label">Awaiting approval</div>
+           <p style="font-size:0.85rem;color:var(--muted)">Your request has been sent to Tom for approval. Once approved, you can log the items you take.</p>
          </div>`
       : `<div class="step-block">
            <button class="btn btn-success" onclick="confirmReturn(${loan.id})">✓ Done — return gear</button>
@@ -371,7 +377,7 @@
     const due    = formatDueDate(loan.due_date);
     const overdue = loan.due_date && !isPendingReview && new Date(loan.due_date) < new Date();
     const lockerList = (loan.lockers || []).map(l => LOCKER_LABELS[l] || l).join(", ") || "—";
-    const doorCodeHtml = !isPendingReview && loan.door_code ? `<div class="step-block"><div class="step-label">Trinity Wall door code</div><div class="code-card"><div class="code">${loan.door_code}</div></div></div>` : "";
+    const doorCodeHtml = !isPendingReview && loan.door_code ? `<div class="step-block"><div class="step-label">Trinity Wall door code</div><div class="code-card"><div class="code">${esc(loan.door_code)}</div></div></div>` : "";
 
     // Status badge
     let badgeClass = "badge-green", badgeText = "Active";
@@ -379,16 +385,14 @@
     else if (overdue)         { badgeClass = "badge-red";    badgeText = "Overdue"; }
 
     const lockerCodesHtml = Object.entries(loan.locker_codes || {}).map(([locker, code]) =>
-      `<div class="code-card"><div class="locker-name">${LOCKER_LABELS[locker] || locker}</div><div class="code">${code}</div></div>`
+      `<div class="code-card"><div class="locker-name">${LOCKER_LABELS[locker] || locker}</div><div class="code">${esc(code)}</div></div>`
     ).join("");
 
     // Pending manual review banner
     const pendingBanner = isPendingReview
       ? `<div class="step-block">
-           <div class="step-label">Step 1 — Contact Tom</div>
-           <p style="font-size:0.85rem;color:var(--muted);margin-bottom:0.75rem">Message Tom on WhatsApp with your reason for renting gear, what you're planning to use it for, and when.</p>
-           <div class="step-label">Step 2 — Awaiting approval</div>
-           <p style="font-size:0.85rem;color:var(--muted)">Your request has been sent to Tom for approval. Once approved, you can take and log the items directly.</p>
+           <div class="step-label">Awaiting approval</div>
+           <p style="font-size:0.85rem;color:var(--muted)">Your request has been sent to Tom for approval. Once approved, you can log the items you take.</p>
          </div>`
       : "";
 
@@ -402,7 +406,7 @@
 
     const itemLoggingHtml = !isPendingReview
       ? `<div class="step-block">
-           <div class="step-label">Step 2 — Log items taken</div>
+           <div class="step-label">Log the gear you take</div>
            <div class="chip-list" id="chips-${loan.id}">${chipHtml || '<span style="color:var(--muted);font-size:0.85rem">No items logged yet</span>'}</div>
            <div class="tag-entry-block">
              <div class="tag-label">📎 Search item tag, name or gear group</div>
@@ -417,7 +421,7 @@
     // Return section
     const returnPhotosHtml = !isPendingReview
       ? `<div class="step-block">
-           <div class="step-label">Step 3 — Return gear</div>
+           <div class="step-label">Return gear</div>
            <p style="font-size:0.85rem;color:var(--muted);margin-bottom:0.75rem">
              When you're back at the locker, get the codes to open it and return your gear.
            </p>
@@ -500,6 +504,7 @@
     document.getElementById("modal-end-date").min = dateValue(today);
     document.getElementById("modal-start-date").value = dateValue(today);
     document.getElementById("modal-end-date").value = dateValue(nextWeek);
+    ["trip-location", "trip-partners", "trip-climbing", "trip-notes"].forEach(id => document.getElementById(id).value = "");
     document.getElementById("modal-err-location").style.display = "none";
     document.getElementById("modal-step-disclaimer").style.display = "block";
     document.getElementById("modal-step-location").style.display  = "none";
@@ -569,11 +574,19 @@
     if (days > 14) return showError(errEl, "Outdoor loans can be up to 14 days.");
     // Keep the selected calendar date stable across timezone conversion.
     start_date = `${start}T00:00:00`;
+    const trip = {
+      location: document.getElementById("trip-location").value.trim(),
+      partners: document.getElementById("trip-partners").value.trim(),
+      climbing: document.getElementById("trip-climbing").value.trim(),
+      notes: document.getElementById("trip-notes").value.trim() || null,
+    };
+    if (!trip.location || !trip.partners || !trip.climbing)
+      return showError(errEl, "Say where you're going, who with, and what climbing you're doing.");
 
     try {
       const loan = await apiFetch("/loans", {
         method:"POST",
-        body: JSON.stringify({ lockers: selected, days, start_date, loan_type: "standard" })
+        body: JSON.stringify({ lockers: selected, days, start_date, loan_type: "standard", trip })
       });
       applyLoan(loan);
       document.getElementById("modal-step-lockers").style.display = "none";
@@ -588,7 +601,7 @@
       document.getElementById("modal-step-codes").style.display = "block";
       document.getElementById("modal-due-date").textContent = formatDueDate(loan.due_date);
       document.getElementById("modal-codes-grid").innerHTML = Object.entries(loan.locker_codes || {}).map(([locker, code]) => `
-        <div class="code-card"><div class="locker-name">${LOCKER_LABELS[locker] || locker}</div><div class="code">${code}</div></div>
+        <div class="code-card"><div class="locker-name">${LOCKER_LABELS[locker] || locker}</div><div class="code">${esc(code)}</div></div>
       `).join("");
       if (loan.door_code) {
         document.getElementById("modal-door-code").textContent = loan.door_code;
@@ -621,7 +634,7 @@
       const available = groupAvailableForLoan(group, allLoans.find(loan => loan.id === loanId));
       return `<div class="search-result-item ${available ? '' : 'unavailable'}"
         onclick="${available ? `addGearGroup(${loanId},${group.id})` : ''}">
-        <strong>⛺ ${group.name}</strong>
+        <strong>⛺ ${esc(group.name)}</strong>
         <span style="color:var(--muted);font-size:0.8rem"> — ${group.item_ids.length} tagged items</span>
         ${available ? '' : ' <span style="color:var(--danger);font-size:0.75rem">(not fully available or locker not opened)</span>'}
       </div>`;
@@ -629,9 +642,9 @@
     const itemResults = filteredItems.map(item => `
       <div class="search-result-item ${item.available ? '' : 'unavailable'}"
         onclick="${item.available ? `addItem(${loanId},${item.id})` : ''}">
-        ${item.tag ? `<span class="badge badge-gray">#${item.tag}</span> ` : ''}
-        ${item.name}
-        ${item.description ? `<span style="color:var(--muted);font-size:0.8rem"> — ${item.description}</span>` : ''}
+        ${item.tag ? `<span class="badge badge-gray">#${esc(item.tag)}</span> ` : ''}
+        ${esc(item.name)}
+        ${item.description ? `<span style="color:var(--muted);font-size:0.8rem"> — ${esc(item.description)}</span>` : ''}
         ${item.available ? '' : ' <span style="color:var(--danger);font-size:0.75rem">(unavailable)</span>'}
       </div>`).join("");
     resultsEl.innerHTML = groupResults + itemResults;

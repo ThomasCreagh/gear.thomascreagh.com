@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — Admin</title>
-  <link rel="stylesheet" href="static/style.css">
+  <link rel="stylesheet" href="static/style.css?v=3.0">
   <style>
     .toggle { display:inline-flex; align-items:center; gap:0.4rem; font-size:0.8rem; cursor:pointer; }
     .toggle input { width:auto; margin:0; cursor:pointer; }
@@ -18,6 +18,9 @@
     .lightbox button { color:white; background:rgba(255,255,255,0.2); border:none; padding:0.5rem 1.2rem; border-radius:var(--radius); cursor:pointer; font-size:1rem; }
     /* Hidden until the server confirms this is an admin (see init). */
     body.auth-pending { visibility:hidden; }
+    .trip-details { display:grid; grid-template-columns:auto 1fr; gap:0.2rem 0.75rem; margin:0; font-size:0.85rem; }
+    .trip-details dt { font-weight:600; color:var(--muted); }
+    .trip-details dd { margin:0; }
     .expandable { display:none; }
     .expandable.open { display:table-row; }
     .expand-row td { background:var(--bg); padding:1rem; }
@@ -148,14 +151,7 @@
   </div>
 </div>
 
-<nav>
-  <span class="logo">⛺ Gear Admin</span>
-  <div>
-    <a href="gear.html">Browse</a>
-    <a href="myloans.html">My Loans</a>
-    <a href="#" onclick="logout()">Logout</a>
-  </div>
-</nav>
+<nav id="site-nav"></nav>
 
 <div class="container">
   <div class="tabs">
@@ -164,7 +160,8 @@
     <button class="tab" onclick="showTab('groups', this)">Gear Groups</button>
     <button class="tab" onclick="showTab('loans', this)">Loans <span id="pending-count" class="badge badge-yellow" style="display:none"></span></button>
     <button class="tab" onclick="showTab('locker', this)">Locker Codes</button>
-    <button class="tab" onclick="showTab('audit', this)">Audit Log</button>
+    <button class="tab" onclick="showTab('notifications', this)">Notifications</button>
+    <button class="tab" id="audit-tab" style="display:none" onclick="showTab('audit', this)">Audit Log</button>
   </div>
 
   <div class="alert alert-error" id="error"></div>
@@ -178,18 +175,19 @@
     </div>
     <div class="card" id="create-user-form" style="display:none;margin-bottom:1rem">
       <h2>Create User</h2>
-      <label>Email</label>
       <label>Name</label>
       <input type="text" id="new-name" placeholder="Full name">
       <label>Email</label>
       <input type="email" id="new-email" placeholder="user@tcd.ie">
+      <label>Account level</label>
+      <select id="new-role"></select>
       <button type="button" class="btn btn-primary" onclick="createUser()">Create & Send Credentials</button>
     </div>
     <input class="admin-search" id="users-search" type="search" placeholder="Search users…" aria-label="Search users"
       oninput="filterTableRows('users-table', this.value)">
     <div class="card">
       <table>
-        <thead><tr><th>Name</th><th>Email</th><th>Approved</th><th>Auto-approve</th><th>Locked</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Account level</th><th>Locked</th><th>Actions</th></tr></thead>
         <tbody id="users-table"></tbody>
       </table>
     </div>
@@ -310,7 +308,7 @@
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem">
       <h1>Loans</h1>
       <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">
-        <button type="button" class="btn btn-secondary" onclick="checkOverdue()">Send Overdue Reminders</button>
+        <button type="button" class="btn btn-secondary" onclick="checkOverdue()" title="Emails admins who get overdue notifications">Email overdue summary now</button>
         <label class="toggle"><input type="checkbox" id="active-only" onchange="loadLoans()"> Active only</label>
       </div>
     </div>
@@ -327,7 +325,7 @@
   <!-- LOCKER CODES -->
   <div class="section" id="tab-locker">
     <h1>Locker Codes</h1>
-    <p style="color:var(--muted);font-size:0.9rem">Update the physical combination for each locker. These codes are for Tom’s locker management only and are not shown to borrowers.</p>
+    <p style="color:var(--muted);font-size:0.9rem">Update the physical combination for each locker. Loans that start automatically (auto-approved members) show these codes to the borrower; loans that need approval never do.</p>
     <div class="stat-grid" id="locker-codes-grid"></div>
     <div class="card" style="margin-top:1rem">
       <h2>Update a Locker Code</h2>
@@ -344,6 +342,16 @@
     </div>
   </div>
 
+  <div class="section" id="tab-notifications">
+    <h1>Notifications</h1>
+    <p style="color:var(--muted);font-size:0.9rem">Choose which emails you get at your account's address. Each admin chooses for themselves.</p>
+    <div class="card">
+      <label class="toggle"><input type="checkbox" id="notify-requests" onchange="saveNotifications()"> A loan needs approval (includes the trip answers for outdoor loans)</label>
+      <br>
+      <label class="toggle"><input type="checkbox" id="notify-overdue" onchange="saveNotifications()"> Daily 9:00 summary of overdue loans</label>
+    </div>
+  </div>
+
   <div class="section" id="tab-audit">
     <h1>Audit Log</h1>
     <input class="admin-search" id="audit-search" type="search" placeholder="Search audit log…" aria-label="Search audit log"
@@ -357,21 +365,30 @@
   </div>
 </div>
 
-<script src="static/constants.js"></script>
-<script src="static/api.js?v=photo-source-v1"></script>
+<script src="static/constants.js?v=3.0"></script>
+<script src="static/api.js?v=3.0"></script>
+<script src="static/nav.js?v=3.0"></script>
 <script>
-  let allUsers = [], allItems = [], allLoans = [], gearGroups = [];
+  let me = null, allUsers = [], allItems = [], allLoans = [], gearGroups = [];
   let editingId = null;
   let editingGroupId = null;
   let itemSort = { key: null, dir: 1 };
 
   async function init() {
-    if (!await requireAdmin()) return;
+    me = await requireAdmin();
+    if (!me) return;
     document.body.classList.remove("auth-pending");
+    document.getElementById("new-role").innerHTML = roleOptions("manual");
+    document.getElementById("notify-requests").checked = me.notify_requests;
+    document.getElementById("notify-overdue").checked = me.notify_overdue;
     await Promise.all([loadUsers(), loadItems(), loadLoans()]);
     await loadGearGroups();
     await loadLockerCodes();
-    loadAudit();
+    // The audit log is for developers only.
+    if (me.role === "developer") {
+      document.getElementById("audit-tab").style.display = "";
+      loadAudit();
+    }
   }
 
   function showTab(name, el) {
@@ -434,34 +451,47 @@
   }
 
   // --- USERS ---
+  // Only developers may grant or remove developer access.
+  function roleOptions(selected) {
+    return Object.entries(ROLE_LABELS).map(([role, label]) => {
+      const disabled = role === "developer" && me.role !== "developer" && selected !== "developer";
+      return `<option value="${role}" ${role === selected ? "selected" : ""} ${disabled ? "disabled" : ""}>${label}</option>`;
+    }).join("");
+  }
+
   async function loadUsers() {
     allUsers = await apiFetch("/admin/users");
-    document.getElementById("users-table").innerHTML = allUsers.map(u => `
+    document.getElementById("users-table").innerHTML = allUsers.map(u => {
+      const isSelf = u.id === me.id;
+      const cannotChange = (u.role === "developer" && me.role !== "developer") || isSelf;
+      return `
       <tr>
-        <td data-label="Name">${u.name || '<span style="color:var(--muted)">—</span>'}</td>
-        <td data-label="Email">${u.email}</td>
-        <td data-label="Approved"><span class="badge ${u.is_approved ? 'badge-green' : 'badge-yellow'}">${u.is_approved ? 'Yes' : 'Pending'}</span></td>
-        <td data-label="Auto-approve"><span class="badge ${u.auto_approve ? 'badge-green' : 'badge-gray'}">${u.auto_approve ? 'Auto' : 'Manual'}</span></td>
+        <td data-label="Name">${u.name ? esc(u.name) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td data-label="Email">${esc(u.email)}</td>
+        <td data-label="Account level">
+          <select onchange="setRole(${u.id}, this)" ${cannotChange ? "disabled" : ""} title="${isSelf ? "You can't change your own level" : ""}">${roleOptions(u.role)}</select>
+        </td>
         <td data-label="Locked"><span class="badge ${u.is_locked ? 'badge-red' : 'badge-gray'}">${u.is_locked ? 'Locked' : 'OK'}</span></td>
         <td>
-          ${!u.is_approved ? `<button class="btn btn-sm btn-success" onclick="approveUser(${u.id})">Approve</button>` : ''}
           <button class="btn btn-sm btn-primary" onclick="openUserEdit(${u.id})">Edit</button>
-          <button class="btn btn-sm ${u.auto_approve ? 'btn-secondary' : 'btn-primary'}" onclick="toggleAutoApprove(${u.id})">${u.auto_approve ? 'Set Manual' : 'Set Auto'}</button>
-          <button class="btn btn-sm ${u.is_locked ? 'btn-success' : 'btn-danger'}" onclick="toggleLock(${u.id})">${u.is_locked ? 'Unlock' : 'Lock'}</button>
+          ${isSelf ? '' : `<button class="btn btn-sm ${u.is_locked ? 'btn-success' : 'btn-danger'}" onclick="toggleLock(${u.id})">${u.is_locked ? 'Unlock' : 'Lock'}</button>`}
           <button class="btn btn-sm btn-secondary" onclick="resetPw(${u.id})">Reset PW</button>
         </td>
-      </tr>
-    `).join("");
+      </tr>`;
+    }).join("");
     restoreTableFilter("users-table", "users-search");
   }
 
   async function createUser() {
     const email = document.getElementById("new-email").value.trim();
     const name = document.getElementById("new-name").value.trim();
-    if (!email) return;
+    const role = document.getElementById("new-role").value;
+    if (!email) return msg("Email is required.", true);
     try {
-      await apiFetch(`/admin/users?email=${encodeURIComponent(email)}&name=${encodeURIComponent(name)}`, { method: "POST" });
-      msg(`✓ User created, credentials sent to ${email}`);
+      await apiFetch("/admin/users", { method: "POST", body: JSON.stringify({ email, name, role }) });
+      msg(`✓ User created, password sent to ${email}`);
+      document.getElementById("new-email").value = "";
+      document.getElementById("new-name").value = "";
       toggleForm("create-user-form");
       await loadUsers();
     } catch (e) { msg(e.message, true); }
@@ -483,8 +513,8 @@
   async function saveUserEdit() {
     if (!editingUserId) return;
     try {
-      await apiFetch(`/admin/users/${editingUserId}/edit`, {
-        method: "POST",
+      await apiFetch(`/admin/users/${editingUserId}`, {
+        method: "PUT",
         body: JSON.stringify({
           name: document.getElementById("edit-user-name").value.trim() || null,
           email: document.getElementById("edit-user-email").value.trim(),
@@ -496,20 +526,33 @@
     } catch (e) { msg(e.message, true); }
   }
 
-  async function approveUser(id) { await apiFetch(`/admin/users/${id}/approve`, { method: "POST" }); await loadUsers(); }
-  async function toggleLock(id) { await apiFetch(`/admin/users/${id}/lock`, { method: "POST" }); await loadUsers(); }
-  async function toggleAutoApprove(id) { await apiFetch(`/admin/users/${id}/auto-approve`, { method: "POST" }); await loadUsers(); }
+  async function setRole(id, select) {
+    try {
+      await apiFetch(`/admin/users/${id}/role`, { method: "PUT", body: JSON.stringify({ role: select.value }) });
+      msg(`✓ Account level set to ${ROLE_LABELS[select.value]}.`);
+    } catch (e) { msg(e.message, true); }
+    await loadUsers();
+  }
+  async function toggleLock(id) {
+    try {
+      const user = await apiFetch(`/admin/users/${id}/lock`, { method: "POST" });
+      msg(user.is_locked ? "✓ Account locked." : "✓ Account unlocked.");
+      await loadUsers();
+    } catch (e) { msg(e.message, true); }
+  }
   async function resetPw(id) {
-    if (!confirm("Reset password and send email?")) return;
-    await apiFetch(`/admin/users/${id}/reset-password`, { method: "POST" });
-    msg("✓ Password reset, email sent.");
+    if (!confirm("Reset password and email a new one?")) return;
+    try {
+      await apiFetch(`/admin/users/${id}/reset-password`, { method: "POST" });
+      msg("✓ New password emailed.");
+    } catch (e) { msg(e.message, true); }
   }
 
   // --- ITEMS ---
   function gearAgeLabel(manufacturedDate) {
     if (!manufacturedDate) return "—";
     const match = String(manufacturedDate).match(/\b(19|20)\d{2}\b/);
-    if (!match) return manufacturedDate;
+    if (!match) return esc(manufacturedDate);
     const years = Math.max(0, new Date().getFullYear() - Number(match[0]));
     return `${years} year${years === 1 ? "" : "s"} (${match[0]})`;
   }
@@ -546,10 +589,9 @@
     });
     document.getElementById("items-table").innerHTML = allItems.map(i => `
       <tr style="${i.status !== 'active' ? 'opacity:0.5' : ''}">
-        <td data-label="Tag"><span class="badge badge-gray">#${i.tag ?? '—'}</span></td>
+        <td data-label="Tag"><span class="badge badge-gray">#${esc(i.tag ?? '—')}</span></td>
         <td data-label="Name">
-          ${i.image_path ? `<img loading="lazy" decoding="async" src="/uploads/${i.image_path}" alt="" style="width:38px;height:38px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:0.4rem">` : ''}
-          ${i.name}
+          ${esc(i.name)}
           <div data-item-group-tags="${i.id}" style="display:flex;gap:0.3rem;flex-wrap:wrap;margin-top:0.35rem"></div>
         </td>
         <td data-label="Category">${i.category ? `<span class="badge badge-gray">${CATEGORY_LABELS[i.category] || i.category}</span>` : '—'}</td>
@@ -562,7 +604,7 @@
           '<span class="badge badge-green">Active</span>'
         }</td>
         <td data-label="Photo">
-          ${i.image_path ? `<img loading="lazy" decoding="async" src="/uploads/${i.image_path}" alt="${i.name}" style="width:42px;height:42px;object-fit:cover;border-radius:4px;display:block;margin-bottom:0.25rem">` : ''}
+          ${i.image_path ? `<img loading="lazy" decoding="async" src="/uploads/${i.image_path}" alt="${esc(i.name)}" style="width:42px;height:42px;object-fit:cover;border-radius:4px;display:block;margin-bottom:0.25rem">` : ''}
           <label class="btn btn-sm btn-secondary" style="cursor:pointer" onclick="event.preventDefault(); event.stopPropagation(); return choosePhotoSource(this.querySelector('input'))">${i.image_path ? 'Replace' : 'Upload'}
             <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none" onclick="event.stopPropagation()" onchange="handleItemImageUpload(${i.id}, this)">
           </label>
@@ -585,7 +627,7 @@
   // --- GEAR GROUPS ---
   function groupItemLabel(itemId) {
     const item = allItems.find(item => item.id === itemId);
-    return item ? `${item.tag ? '#' + item.tag + ' ' : ''}${item.name}` : `Deleted item #${itemId}`;
+    return esc(item ? `${item.tag ? '#' + item.tag + ' ' : ''}${item.name}` : `Deleted item #${itemId}`);
   }
 
   function renderGroupItemOptions() {
@@ -594,13 +636,13 @@
     options.innerHTML = allItems.filter(item => item.status === "active").map(item => `
       <label class="group-option">
         <input type="checkbox" name="group-item" value="${item.id}">
-        ${item.tag ? `<span class="badge badge-gray">#${item.tag}</span> ` : ''}${item.name}${item.description ? ` — ${item.description}` : ''}
+        ${item.tag ? `<span class="badge badge-gray">#${esc(item.tag)}</span> ` : ''}${esc(item.name)}${item.description ? ` — ${esc(item.description)}` : ''}
       </label>`).join("") || '<span style="color:var(--muted)">No active gear items yet.</span>';
     const groupOptions = document.getElementById("group-group-options");
     if (groupOptions) {
       groupOptions.innerHTML = gearGroups
         .filter(group => group.id !== editingGroupId)
-        .map(group => `<label class="group-option"><input type="checkbox" name="group-group" value="${group.id}"> <span>⛺ ${group.name}</span></label>`)
+        .map(group => `<label class="group-option"><input type="checkbox" name="group-group" value="${group.id}"> <span>⛺ ${esc(group.name)}</span></label>`)
         .join("") || '<span style="color:var(--muted)">Create another group first to use it here.</span>';
     }
   }
@@ -618,10 +660,10 @@
     }
     document.getElementById("groups-table").innerHTML = gearGroups.map(group => `
       <tr>
-        <td data-label="Name"><strong>${group.name}</strong></td>
-        <td data-label="Included tags">${group.item_ids.map(groupItemLabel).concat((group.group_ids || []).map(id => `⛺ ${gearGroups.find(g => g.id === id)?.name || `Group #${id}`}`)).join(", ")}</td>
+        <td data-label="Name"><strong>${esc(group.name)}</strong></td>
+        <td data-label="Included tags">${group.item_ids.map(groupItemLabel).concat((group.group_ids || []).map(id => `⛺ ${esc(gearGroups.find(g => g.id === id)?.name || `Group #${id}`)}`)).join(", ")}</td>
         <td data-label="Photo">
-          ${group.image_path ? `<img loading="lazy" decoding="async" src="/uploads/${group.image_path}" alt="${group.name}" style="width:42px;height:42px;object-fit:cover;border-radius:4px;display:block;margin-bottom:0.25rem">` : ''}
+          ${group.image_path ? `<img loading="lazy" decoding="async" src="/uploads/${group.image_path}" alt="${esc(group.name)}" style="width:42px;height:42px;object-fit:cover;border-radius:4px;display:block;margin-bottom:0.25rem">` : ''}
           <label class="btn btn-sm btn-secondary" style="cursor:pointer" onclick="event.preventDefault(); event.stopPropagation(); return choosePhotoSource(this.querySelector('input'))">${group.image_path ? 'Replace' : 'Upload'}
             <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none" onclick="event.stopPropagation()" onchange="handleGroupImageUpload(${group.id}, this)">
           </label>
@@ -641,7 +683,7 @@
       const names = gearGroups
         .filter(group => group.item_ids.includes(itemId))
         .map(group => group.name);
-      el.innerHTML = names.map(name => `<span class="badge badge-gray">⛺ ${name}</span>`).join("");
+      el.innerHTML = names.map(name => `<span class="badge badge-gray">⛺ ${esc(name)}</span>`).join("");
     });
     restoreTableFilter("items-table", "items-search");
   }
@@ -808,20 +850,30 @@
     } catch (e) { msg(e.message, true); }
   }
 
-  async function toggleItem(id, available) { await apiFetch(`/items/${id}`, { method: "PUT", body: JSON.stringify({ available }) }); await loadItems(); }
+  async function toggleItem(id, available) {
+    try {
+      await apiFetch(`/items/${id}`, { method: "PUT", body: JSON.stringify({ available }) });
+      await loadItems();
+    } catch (e) { msg(e.message, true); }
+  }
 
   async function setStatus(id, newStatus) {
     const msgs = { retired: "Retire this item?", missing: "Mark as missing?", active: "Restore this item?" };
     if (!confirm(msgs[newStatus])) return;
     // Retired and missing gear can't be borrowed; restored gear can be again.
     const payload = { status: newStatus, available: newStatus === 'active' };
-    await apiFetch(`/items/${id}`, { method: "PUT", body: JSON.stringify(payload) });
-    await loadItems();
+    try {
+      await apiFetch(`/items/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+      await loadItems();
+    } catch (e) { msg(e.message, true); }
   }
 
   async function deleteItem(id) {
     if (!confirm("Permanently delete this item?")) return;
-    await apiFetch(`/items/${id}`, { method: "DELETE" }); await loadItems();
+    try {
+      await apiFetch(`/items/${id}`, { method: "DELETE" });
+      await loadItems();
+    } catch (e) { msg(e.message, true); }
   }
 
   // --- LOANS ---
@@ -850,9 +902,9 @@
 
       return `
         <tr>
-          <td data-label="User" style="font-size:0.85rem">${loan.user_email}</td>
+          <td data-label="User" style="font-size:0.85rem">${esc(loan.user_email)}</td>
           <td data-label="Type" style="font-size:0.85rem">${isTwall ? '🏔 Twall' : '🌄 Outdoor'}</td>
-          <td data-label="Items" style="font-size:0.85rem">${loan.item_names.join(", ")}</td>
+          <td data-label="Items" style="font-size:0.85rem">${esc(loan.item_names.join(", "))}</td>
           <td data-label="Lockers" style="font-size:0.8rem">${lockerStr || '—'}</td>
           <td data-label="Due" style="font-size:0.85rem">${due}</td>
           <td data-label="Status">${statusBadge}</td>
@@ -871,9 +923,15 @@
             ` : ''}
           </td>
         </tr>
-        <tr class="expandable" id="expand-${loan.id}">
+        <tr class="expandable ${loan.status === 'pending_review' ? 'open' : ''}" id="expand-${loan.id}">
           <td colspan="8">
             <div style="display:flex;gap:2rem;flex-wrap:wrap">
+              ${loan.trip ? `<dl class="trip-details">
+                <dt>Where</dt><dd>${esc(loan.trip.location)}</dd>
+                <dt>Who with</dt><dd>${esc(loan.trip.partners)}</dd>
+                <dt>Climbing</dt><dd>${esc(loan.trip.climbing)}</dd>
+                ${loan.trip.notes ? `<dt>Notes</dt><dd>${esc(loan.trip.notes)}</dd>` : ''}
+              </dl>` : ''}
               ${isTwall
                 ? `<span style="color:var(--muted);font-size:0.85rem">Trinity Wall loans don't require return photos.</span>`
                 : (() => {
@@ -901,12 +959,13 @@
   }
 
   async function approveLoan(id) {
-    try { await apiFetch(`/loans/${id}/approve`, { method: "POST" }); msg("✓ Loan approved, email sent."); await loadLoans(); }
+    try { await apiFetch(`/loans/${id}/approve`, { method: "POST" }); msg("✓ Loan approved."); await loadLoans(); }
     catch (e) { msg(e.message, true); }
   }
   async function denyLoan(id) {
     if (!confirm("Deny this borrow request?")) return;
-    await apiFetch(`/loans/${id}/deny`, { method: "POST" }); msg("Loan denied."); await loadLoans();
+    try { await apiFetch(`/loans/${id}/deny`, { method: "POST" }); msg("Loan denied."); await loadLoans(); }
+    catch (e) { msg(e.message, true); }
   }
   async function adminToggleReturn(id) {
     if (!confirm("Toggle this loan's returned status? This will also update item availability.")) return;
@@ -917,8 +976,20 @@
     } catch (e) { msg(e.message, true); }
   }
   async function checkOverdue() {
-    const result = await apiFetch("/admin/check-overdue", { method: "POST" });
-    msg(result.count ? `✓ Sent overdue reminders to: ${result.notified_users.join(", ")}` : "✓ No overdue loans.");
+    try {
+      const result = await apiFetch("/admin/check-overdue", { method: "POST" });
+      msg(result.count ? `✓ Overdue summary emailed (${result.count} borrower${result.count === 1 ? "" : "s"}).` : "✓ No overdue loans.");
+    } catch (e) { msg(e.message, true); }
+  }
+
+  async function saveNotifications() {
+    try {
+      me = await apiFetch("/admin/notifications", { method: "PUT", body: JSON.stringify({
+        notify_requests: document.getElementById("notify-requests").checked,
+        notify_overdue: document.getElementById("notify-overdue").checked,
+      })});
+      msg("✓ Notification settings saved.");
+    } catch (e) { msg(e.message, true); }
   }
 
   async function loadLockerCodes() {
@@ -926,7 +997,7 @@
     document.getElementById("locker-codes-grid").innerHTML = Object.entries(data).map(([locker, info]) => `
       <div class="stat-card">
         <div class="label">${locker === "twall_door" ? "Trinity Wall Door" : (LOCKER_LABELS[locker] || locker)}</div>
-        <div class="num" style="font-size:1.6rem;letter-spacing:0.15em">${info.code || '—'}</div>
+        <div class="num" style="font-size:1.6rem;letter-spacing:0.15em">${esc(info.code || '—')}</div>
         <div class="label">${info.updated_at ? new Date(info.updated_at).toLocaleDateString() : 'Not set'}</div>
       </div>
     `).join("");
@@ -954,12 +1025,13 @@
   // --- AUDIT LOG ---
   function friendlyAuditDetails(details) {
     if (!details) return '';
+    details = esc(details);
     // Replace item_ids=[16, 7] with item_ids=[#tag, #tag] using the tag, falling back to the raw id if no tag/item found
     return details.replace(/item_ids=\[([^\]]*)\]/g, (match, idsStr) => {
       const ids = idsStr.split(',').map(s => s.trim()).filter(Boolean).map(Number);
       const labels = ids.map(id => {
         const item = allItems.find(i => i.id === id);
-        return item && item.tag ? `#${item.tag}` : `#${id}`;
+        return item && item.tag ? `#${esc(item.tag)}` : `#${id}`;
       });
       return `item_ids=[${labels.join(', ')}]`;
     });
@@ -970,8 +1042,8 @@
     document.getElementById("audit-table").innerHTML = logs.map(l => `
       <tr>
         <td data-label="Time" style="white-space:nowrap;font-size:0.8rem">${new Date(l.timestamp).toLocaleString()}</td>
-        <td data-label="User" style="font-size:0.8rem">${allUsers.find(u => u.id === l.user_id)?.email || l.user_id}</td>
-        <td data-label="Action"><code style="font-size:0.8rem">${l.action}</code></td>
+        <td data-label="User" style="font-size:0.8rem">${esc(allUsers.find(u => u.id === l.user_id)?.email ?? l.user_id ?? '—')}</td>
+        <td data-label="Action"><code style="font-size:0.8rem">${esc(l.action)}</code></td>
         <td data-label="Details" style="font-size:0.8rem;color:var(--muted)">${friendlyAuditDetails(l.details)}</td>
       </tr>
     `).join("");

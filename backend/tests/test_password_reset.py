@@ -6,13 +6,15 @@ import os
 from pathlib import Path
 import sys
 import unittest
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.pop("DATABASE_URL_PATH", None)
 os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["SMTP_HOST"] = ""  # never send real email
 
 from fastapi import BackgroundTasks, HTTPException
+from clock import utcnow
 from database import Base, engine, SessionLocal
 from auth import hash_password, verify_password
 import models
@@ -41,9 +43,11 @@ class PasswordResetTests(unittest.TestCase):
     def token_from(self, tasks):
         return tasks[0].args[1].split("token=")[1]
 
-    def reset(self, token, password="newpassword"):
-        return users.reset_password(
-            schemas.PasswordResetConfirm(token=token, new_password=password), self.db)
+    def reset(self, token):
+        """Confirm a reset link; returns the emailed new password."""
+        tasks = BackgroundTasks()
+        users.reset_password(schemas.PasswordResetConfirm(token=token), tasks, self.db)
+        return tasks.tasks[0].args[1]
 
     def test_unknown_email_gets_same_response_and_no_email(self):
         known, _ = self.request()
@@ -59,16 +63,22 @@ class PasswordResetTests(unittest.TestCase):
         for _ in range(users.RESET_RATE_LIMIT):
             self.request()
         self.db.query(models.PasswordResetToken).update(
-            {"created_at": datetime.utcnow() - users.RESET_RATE_WINDOW - timedelta(minutes=1)})
+            {"created_at": utcnow() - users.RESET_RATE_WINDOW - timedelta(minutes=1)})
         self.db.commit()
         self.assertEqual(len(self.request()[1]), 1)
 
-    def test_token_resets_password_once_and_cancels_others(self):
+    def test_requesting_a_link_keeps_the_old_password(self):
+        self.request()
+        user = self.db.get(models.User, self.user_id)
+        self.assertTrue(verify_password("oldpassword", user.password_hash))
+
+    def test_token_emails_random_password_once_and_cancels_others(self):
         first = self.token_from(self.request()[1])
         second = self.token_from(self.request()[1])
-        self.reset(second)
+        new_password = self.reset(second)
         user = self.db.get(models.User, self.user_id)
-        self.assertTrue(verify_password("newpassword", user.password_hash))
+        self.assertTrue(verify_password(new_password, user.password_hash))
+        self.assertFalse(verify_password("oldpassword", user.password_hash))
         for token in (first, second):
             with self.assertRaises(HTTPException):
                 self.reset(token)
@@ -76,7 +86,7 @@ class PasswordResetTests(unittest.TestCase):
     def test_expired_token_rejected(self):
         token = self.token_from(self.request()[1])
         self.db.query(models.PasswordResetToken).update(
-            {"expires_at": datetime.utcnow() - timedelta(seconds=1)})
+            {"expires_at": utcnow() - timedelta(seconds=1)})
         self.db.commit()
         with self.assertRaises(HTTPException):
             self.reset(token)

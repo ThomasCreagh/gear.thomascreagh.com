@@ -6,11 +6,22 @@ from config import read_secret
 from database import get_db
 import models
 import schemas
-from auth import get_approved_user, get_admin_user
+from auth import get_current_user, get_admin_user
 from services.uploads import save_image
 
 router = APIRouter(prefix="/items", tags=["items"])
 UPLOAD_DIR = read_secret("UPLOAD_DIR", "uploads")
+
+
+def validate_item_fields(fields: dict):
+    """Reject values the rest of the app doesn't know how to show or use."""
+    allowed = {"category": models.CATEGORIES, "locker": models.LOCKERS, "status": models.ITEM_STATUSES}
+    for field, values in allowed.items():
+        value = fields.get(field)
+        if value is not None and value not in values:
+            raise HTTPException(status_code=400, detail=f"Invalid {field}: {value}")
+    if "name" in fields and not (fields["name"] or "").strip():
+        raise HTTPException(status_code=400, detail="Name is required")
 
 
 @router.post("/{item_id}/image", response_model=schemas.ItemOut)
@@ -57,7 +68,7 @@ def upload_group_image(group_id: int, image: UploadFile = File(...), db: Session
 
 
 @router.get("/groups", response_model=List[schemas.GearGroupOut])
-def list_gear_groups(db: Session = Depends(get_db), current_user: models.User = Depends(get_approved_user)):
+def list_gear_groups(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     return db.query(models.GearGroup).order_by(models.GearGroup.name).all()
 
 
@@ -121,7 +132,7 @@ def delete_gear_group(group_id: int, db: Session = Depends(get_db), admin: model
 
 
 @router.get("", response_model=List[schemas.ItemOut])
-def list_items(db: Session = Depends(get_db), current_user: models.User = Depends(get_approved_user)):
+def list_items(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     return db.query(models.Item).filter(models.Item.status == "active").order_by(models.Item.tag).all()
 
 
@@ -132,7 +143,9 @@ def list_all_items(db: Session = Depends(get_db), admin: models.User = Depends(g
 
 @router.post("", response_model=schemas.ItemOut)
 def create_item(item: schemas.ItemCreate, db: Session = Depends(get_db), admin: models.User = Depends(get_admin_user)):
-    db_item = models.Item(**item.dict())
+    fields = item.model_dump()
+    validate_item_fields(fields)
+    db_item = models.Item(**fields)
     db.add(db_item)
     db.add(models.AuditLog(user_id=admin.id,
            action="item_created", details=f"Item: {item.name}"))
@@ -148,8 +161,7 @@ def update_item(item_id: int, item: schemas.ItemUpdate, db: Session = Depends(ge
         raise HTTPException(status_code=404, detail="Item not found")
     # Apply every field the client sent, including null, so fields can be cleared.
     changes = item.model_dump(exclude_unset=True)
-    if "name" in changes and not (changes["name"] or "").strip():
-        raise HTTPException(status_code=400, detail="Name is required")
+    validate_item_fields(changes)
     for k, v in changes.items():
         setattr(db_item, k, v)
     db.add(models.AuditLog(user_id=admin.id, action="item_updated",

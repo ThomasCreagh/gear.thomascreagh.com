@@ -1,18 +1,21 @@
 # Gear Renting Website
 
-A web-based gear borrowing and return system for [gear.thomascreagh.com](http://gear.thomascreagh.com). Users can browse available gear, request to borrow items, and return them via a physical locker system. Tom (admin) manages user accounts, approves access, and manages the gear catalogue.
+A web-based gear borrowing and return system for [gear.thomascreagh.com](https://gear.thomascreagh.com). Members browse the gear, start loans for Trinity Wall or outdoor trips, log what they take, and return it to physical lockers with a photo. Admins manage accounts, approve loans and look after the catalogue.
+
+**Version 3.0.** The version is shown in the nav. Bump it on every significant release in three places: `VERSION` in `backend/constants.py`, `VERSION` in `frontend/static/constants.js`, and the `?v=` on script and stylesheet links (so browsers fetch the new files).
 
 ---
 
 ## Features
 
-- User login with JWT authentication
-- Browse and request available gear
-- Photo confirmation required on borrow and return
-- Automatic audit logging of all actions
-- Admin dashboard for Tom (approve requests, manage users, and manage gear)
-- Email notifications via self-hosted mail server (gear@thomascreagh.com)
-- Self-service password reset by emailed link (rate limited), or in person with Tom
+- Five account levels deciding which loans start automatically (see below)
+- Trinity Wall and outdoor loans; outdoor loans ask where, who with and what climbing
+- Locker and door codes shown only on loans that start automatically
+- Return photo required for each locker on outdoor loans
+- Email to admins when a loan needs approval, and a daily overdue summary (each admin chooses)
+- Random passwords by email; self-service reset by emailed link (rate limited)
+- Audit log of every action (developers only)
+- Unexpected server errors are logged and emailed to developers
 
 ---
 
@@ -21,163 +24,163 @@ A web-based gear borrowing and return system for [gear.thomascreagh.com](http://
 | Layer | Technology |
 |---|---|
 | Backend | Python, FastAPI |
-| Database | PostgreSQL |
-| Auth | JWT (PyJWT) |
-| Email | smtplib (self-hosted SMTP) |
-| Frontend | HTML, CSS, Vanilla JS |
+| Database | PostgreSQL (SQLite for tests) |
+| Auth | JWT (PyJWT), bcrypt password hashes |
+| Email | smtplib (self-hosted SMTP), sent in a background thread |
+| Frontend | HTML, CSS, vanilla JS, no build step |
 
 ---
 
 ## Project Structure
 
 ```
-gear-renting/
-├── backend/
-│   ├── main.py              # App entry point, CORS config
-│   ├── models.py            # SQLAlchemy table definitions
-│   ├── schemas.py           # Pydantic request/response models
-│   ├── database.py          # DB session setup
-│   ├── auth.py              # JWT creation, password hashing
-│   ├── email.py             # smtplib mailer
-│   ├── .env                 # Secrets, SMTP credentials (never commit)
-│   ├── requirements.txt
-│   └── routers/
-│       ├── users.py         # Register, login
-│       ├── items.py         # Gear CRUD
-│       ├── loans.py         # Borrow, return
-│       └── admin.py         # Tom's admin actions
-│
-└── frontend/
-    ├── index.html           # Login page
-    ├── gear.html            # Browse & borrow gear
-    ├── return.html          # Return gear
-    ├── admin.html           # Tom's dashboard
-    └── static/
-        ├── style.css
-        └── api.js           # Fetch wrapper + JWT header injection
+backend/
+├── main.py              # App entry, startup migrations, scheduler, error handler
+├── models.py            # SQLAlchemy tables
+├── schemas.py           # Pydantic request/response models
+├── constants.py         # Lockers, categories, roles, VERSION
+├── auth.py              # JWT, password hashing, permission checks
+├── mailer.py            # Email templates and sending
+├── clock.py             # utcnow() helper
+├── routers/             # users (auth), items, loans, admin
+├── services/            # inventory, notifications, uploads, errors
+└── tests/               # unittest suites (SQLite, no email)
+frontend/
+├── index.html           # Login
+├── reset.html           # Forgot password / get a new password
+├── gear.html            # Browse gear
+├── myloans.html         # Start, log and return loans
+├── about.html           # How it works
+├── admin.html           # Admin panel
+└── static/              # style.css, api.js (fetch + helpers), nav.js, constants.js
 ```
 
 ---
 
-## Database Tables
+## Account levels
 
-- `users` — id, email, password_hash, is_admin, is_approved
-- `items` — id, name, description, available
-- `loans` — id, user_id, item_ids, booking dates, due_date, status, created_at
-- `audit_log` — id, user_id, action, timestamp
+| Level | T-wall loans | Outdoor loans | Admin panel | Audit log, error emails |
+|---|---|---|---|---|
+| Manual (default) | need approval | need approval | | |
+| Auto T-wall | start automatically | need approval | | |
+| Auto all | start automatically | start automatically | | |
+| Admin | start automatically | start automatically | yes | |
+| Developer | start automatically | start automatically | yes | yes |
+
+Only developers can grant or remove the Developer level, and nobody can change their own level or lock themselves. Locking is a manual admin action: a locked member can still see and return loans but can't start or change them.
 
 ---
 
 ## User Flows
 
-### Borrowing gear
-1. User logs in at gear.thomascreagh.com
-2. If not in approved list → can request access from Tom
-3. Tom approves → user can browse available gear
-4. User selects items and number of days (max N days)
-5. System logs the request and notifies Tom if required
-6. User takes the gear from the physical locker and logs each item
-7. All item availability updates in real time
-
-### Returning gear
-1. User logs in and selects items they are returning
-2. System checks all items are accounted for — flags discrepancies immediately
-3. User takes a photo of each locker after returning the gear
-4. System logs exact timestamp and who returned what
-
 ### Account creation
-1. User goes to Tom in person with TCD card and email address
-2. Tom verifies and creates account
-3. Credentials sent to user via gear@thomascreagh.com
+1. Member goes to Tom in person with TCD card and email address
+2. An admin creates the account and picks its level
+3. A random password is emailed to the member
 
 ### Password reset
-- User selects "Forgot password?" on the login page and enters their email
-- If the account exists, a single-use link (valid 1 hour) is emailed; the response is the same either way
-- Each account gets at most 3 reset emails per hour
-- Tom can still reset a password from the admin panel after confirming the member's identity in person
+1. "Forgot password?" on the login page, enter email; the response is the same whether or not the account exists
+2. A single-use link (valid 1 hour) is emailed; each account gets at most 3 per hour
+3. Pressing the button on the link's page emails a new random password; the old one works until then
+4. Admins can also reset a password from the Users tab
 
-### What Tom does weekly
-- Updates public code on the locker
+### Borrowing
+1. My Loans → Start a Loan → accept the safety note
+2. **Trinity Wall**: one tap; closes itself after 24 hours if not returned
+3. **Outdoor**: choose lockers, first and last day (both included, max 14 days) and answer the trip questions
+4. Loans that start automatically show the codes; others email opted-in admins with the details and wait for approval
+5. The member logs each item taken by tag, name or gear group
+
+### Returning
+1. Put the gear back, upload a photo of each locker used (outdoor loans), press Confirm Return
+2. Item availability updates immediately
+
+### Overdue
+A loan is due at the end of its last booked day. Each morning at 9:00, admins who opted in get one email listing every overdue loan; they decide whether to contact the borrower. The "Email overdue summary now" button sends it on demand.
 
 ---
 
 ## API Overview
 
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/auth/login` | Login, returns JWT |
-| POST | `/auth/forgot-password` | Email a password reset link (rate limited) |
-| POST | `/auth/reset-password` | Set a new password with a reset token |
-| GET | `/items` | List available gear |
-| POST | `/loans` | Request to borrow items |
-| POST | `/loans/{id}/return` | Return items |
-| GET | `/admin/users` | List all users (admin) |
-| POST | `/admin/users/{id}/approve` | Approve user access (admin) |
-| GET | `/admin/loans` | View all active loans (admin) |
+| Method | Endpoint | Who | Description |
+|---|---|---|---|
+| POST | `/auth/login` | anyone | Login, returns JWT |
+| GET | `/auth/me` | member | Current account |
+| POST | `/auth/forgot-password` | anyone | Email a reset link (rate limited) |
+| POST | `/auth/reset-password` | anyone with link | Email a new random password |
+| GET | `/items`, `/items/groups` | member | Active gear and groups |
+| POST | `/loans` | unlocked member | Start a loan |
+| PUT | `/loans/{id}` | unlocked member | Log items taken |
+| POST | `/loans/{id}/gear-groups/{group}` | unlocked member | Add a whole group |
+| POST | `/loans/{id}/photos` | member | Upload a return photo |
+| POST | `/loans/{id}/return` | member | Return a loan |
+| GET | `/loans/my` | member | Own loans |
+| POST | `/loans/{id}/approve`, `/deny` | admin | Decide a request |
+| POST | `/loans/{id}/admin-toggle-return` | admin | Mark returned / not returned |
+| GET, POST | `/admin/users` | admin | List / create accounts |
+| PUT | `/admin/users/{id}`, `/role` | admin | Edit details / level |
+| POST | `/admin/users/{id}/lock`, `/reset-password` | admin | Lock or unlock / email new password |
+| PUT | `/admin/notifications` | admin | Own email choices |
+| GET | `/admin/loans` | admin | All loans with trip answers and photos |
+| GET, POST | `/admin/locker-code` | admin | Locker codes |
+| POST | `/admin/check-overdue` | admin | Email the overdue summary now |
+| GET | `/admin/audit-log` | developer | Recent actions |
 
 ---
 
 ## Setup
 
-### Requirements
-
-- Python 3.11+
-- PostgreSQL
-- Self-hosted SMTP mail server
-
 ### Backend
 
 ```bash
+nix develop        # or: pip install -r backend/requirements.txt
 cd backend
-pip install -r requirements.txt
-cp .env.example .env   # fill in your values
 uvicorn main:app --reload
 ```
 
-### Environment variables (`.env`)
+The server refuses to start without a real `SECRET_KEY`. On startup it adds any missing columns to an existing PostgreSQL database (`scripts/migrate.sql` has the same statements). Upgrading from v2 makes existing admins Developers and auto-approve members "Auto all".
+
+### Environment variables
+
+Each can also be given as `NAME_PATH` pointing at a file (agenix style).
 
 ```
 DATABASE_URL=postgresql://user:password@localhost/gear
-SECRET_KEY=your-jwt-secret
-SMTP_HOST=your-mail-server.com
+SECRET_KEY=a-long-random-string      # required
+SMTP_HOST=your-mail-server.com       # empty turns email off
 SMTP_PORT=587
 SMTP_USER=gear@thomascreagh.com
 SMTP_PASS=your-password
+UPLOAD_DIR=uploads
+MAX_LOAN_DAYS=14
 ```
 
 ### Frontend
 
-No build step needed. Open any `.html` file directly or serve with:
-
-```bash
-cd frontend
-python3 -m http.server 8080
-```
-
-Update the `API_BASE` variable in `static/api.js` to point to your backend URL.
+No build step: FastAPI serves `frontend/` directly.
 
 ---
 
-## Dependencies
+## Tests
 
+```bash
+nix flake check
 ```
-fastapi
-uvicorn
-sqlalchemy
-psycopg2-binary
-PyJWT
-passlib[bcrypt]
-pydantic[email]
-python-dotenv
+
+Runs the backend `unittest` suites and the Node frontend tests inside Nix's build sandbox. New files must be `git add`ed before Nix can see them. Without Nix:
+
+```bash
+python -m unittest discover -s backend/tests -v
+node --test frontend/tests/loans.test.cjs
 ```
 
 ---
 
 ## Security Notes
 
-- Never commit `.env` to version control — add it to `.gitignore`
-- Rotate `SECRET_KEY` if compromised (invalidates all sessions)
-- Users who fail to return items on time are locked out until resolved
+- Never commit `.env`; rotating `SECRET_KEY` signs everyone out
+- Uploads are accepted only when the file's contents are a JPEG, PNG, WebP or GIF, up to 15 MB
+- Typed-in text is escaped before it is shown on a page or in an email
 
 ## Performance and verification
 
@@ -214,24 +217,13 @@ the backend. It measures time inside the application up to response headers,
 including request parsing and database work; it excludes subsequent response
 transfer and time spent outside the app, such as proxy queues and network travel.
 
-To run regression checks in a Python environment with the requirements installed:
-
-```bash
-python -m unittest discover -s backend/tests -v
-```
-
 Tests use an isolated SQLite database and temporary uploads, with no real email
-delivery. PostgreSQL locking behaviour and live server latency need deployment
-verification. Optional frontend request/state checks use Node's built-in runner:
+delivery (see [Tests](#tests)). PostgreSQL locking behaviour and live server
+latency need deployment verification.
 
-```bash
-node --test frontend/tests/loans.test.cjs
-```
-
-Account creation, admin password resets, and overdue reminders still send email before
-responding. Those actions can be delayed by SMTP; moving them to a durable job queue
-would be a separate change to email delivery behaviour. Loan actions do not send
-email. Database indexes and hosting/network latency should be investigated against
-the deployed database if server timings remain high.
+Emails are sent from a background thread, so requests no longer wait on SMTP. They
+are not queued durably: an email in flight when the server stops is lost. Database
+indexes and hosting/network latency should be investigated against the deployed
+database if server timings remain high.
 
 mostly written by ai

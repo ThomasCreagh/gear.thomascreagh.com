@@ -12,6 +12,7 @@ function setup() {
   const context = vm.createContext({
     requireAuth() {},
     formatDueDate: date => String(date),
+    esc: value => String(value ?? ''),
     FormData,
     LOCKER_LABELS: { top: 'Top', bottom: 'Bottom' },
     document: {
@@ -75,7 +76,13 @@ test('creating a loan and closing its modal does not trigger redundant reloads',
   await run(`
     document.getElementById("modal-start-date").value = "2026-10-04";
     document.getElementById("modal-end-date").value = "2026-10-04";
+    document.getElementById("trip-location").value = "Dalkey";
+    document.getElementById("trip-partners").value = "Sam";
+    document.getElementById("trip-climbing").value = "trad";
+    document.getElementById("trip-notes").value = "";
     modalNextToLoan()`);
+  assert.deepEqual(JSON.parse(requests[0].options.body).trip,
+    { location: 'Dalkey', partners: 'Sam', climbing: 'trad', notes: null });
   run('closeStartModal()');
   assert.equal(requests.length, 1);
   assert.equal(run('allLoans[0].id'), 2);

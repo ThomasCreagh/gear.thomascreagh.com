@@ -18,19 +18,52 @@ async function apiFetch(path, options = {}) {
   if (token) headers["Authorization"] = `Bearer ${token}`;
   if (options.body instanceof FormData) delete headers["Content-Type"];
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  } catch {
+    throw new Error("Can't reach the server. Check your connection and try again.");
+  }
 
   // A 401 from the login form means wrong details, not an expired session.
   if (res.status === 401 && path !== "/auth/login") {
     clearToken();
     window.location.href = "/index.html";
-    return;
+    // Never settle: the page is leaving, so nothing after this should run.
+    return new Promise(() => {});
   }
 
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || "Request failed");
+  if (!res.ok) throw new Error(errorMessage(data, res.status));
   return data;
 }
+
+// Turn any error response into one readable sentence.
+function errorMessage(data, status) {
+  const detail = data.detail;
+  // FastAPI validation errors are a list of {loc, msg}.
+  if (Array.isArray(detail)) return detail.map(d => `${d.loc?.at(-1) ?? "input"}: ${d.msg}`).join("; ");
+  if (typeof detail === "string") return detail;
+  return status >= 500 ? "Something went wrong on our side. Please try again." : `Request failed (${status})`;
+}
+
+// Safety net: any error a page didn't catch is shown, never silently lost.
+function showToast(message) {
+  let toast = document.getElementById("toast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "toast";
+    toast.className = "toast";
+    toast.setAttribute("role", "alert");
+    document.body.appendChild(toast);
+  }
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => toast.classList.remove("show"), 6000);
+}
+window.addEventListener("unhandledrejection", event => showToast(event.reason?.message || String(event.reason)));
+window.addEventListener("error", event => showToast(event.message));
 
 async function login(email, password) {
   const body = JSON.stringify({ email, password });
@@ -43,11 +76,15 @@ async function login(email, password) {
 }
 
 async function getMe() {
-  return await apiFetch("/auth/me");
+  const me = await apiFetch("/auth/me");
+  // Remembered so the nav can show the Admin link without waiting for this call.
+  localStorage.setItem("isAdmin", String(Boolean(me.is_admin)));
+  return me;
 }
 
 function logout() {
   clearToken();
+  localStorage.removeItem("isAdmin");
   window.location.href = "/index.html";
 }
 
@@ -67,6 +104,14 @@ async function requireAdmin() {
     return null;
   }
   return me;
+}
+
+// Escape text before putting it into innerHTML, so names, notes and other
+// typed-in values show as text and can never run as HTML or script.
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[ch]);
 }
 
 // Loans are due at midnight at the start of the day after the last booked

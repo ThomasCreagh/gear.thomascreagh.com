@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.pop("DATABASE_URL_PATH", None)
 os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["SMTP_HOST"] = ""  # never send real email
 os.environ.pop("UPLOAD_DIR_PATH", None)
 _uploads = tempfile.TemporaryDirectory()
 os.environ["UPLOAD_DIR"] = _uploads.name
@@ -21,7 +22,7 @@ from fastapi import HTTPException, UploadFile
 from database import Base, engine, SessionLocal
 import models
 import schemas
-from routers import loans, items
+from routers import admin, loans, items
 
 JPEG = b"\xff\xd8\xff\xe0rest-of-jpeg"
 PNG = b"\x89PNG\r\n\x1a\nrest-of-png"
@@ -35,8 +36,8 @@ class LoansAndItemsTests(unittest.TestCase):
     def setUp(self):
         Base.metadata.create_all(engine)
         self.db = SessionLocal()
-        self.auto = models.User(email="auto@example.com", password_hash="x", is_approved=True, auto_approve=True)
-        self.manual = models.User(email="manual@example.com", password_hash="x", is_approved=True)
+        self.auto = models.User(email="auto@example.com", password_hash="x", role="auto")
+        self.manual = models.User(email="manual@example.com", password_hash="x")
         self.db.add_all([
             self.auto, self.manual,
             models.LockerCode(locker="top", code="1234"),
@@ -51,7 +52,7 @@ class LoansAndItemsTests(unittest.TestCase):
 
     def create_loan(self, user, loan_type="standard"):
         return loans.create_loan(
-            schemas.LoanCreate(lockers=["top"], days=1, loan_type=loan_type), self.db, user)
+            schemas.LoanCreate(lockers=["top"], days=1, loan_type=loan_type, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing="trad")), self.db, user)
 
     # --- Locker codes ---
 
@@ -70,6 +71,32 @@ class LoansAndItemsTests(unittest.TestCase):
             self.db.refresh(loan)
             self.assertIsNone(loan.locker_codes)
             self.assertIsNone(loan.door_code)
+
+    # --- Trip details ---
+
+    def create_outdoor(self, **trip):
+        return loans.create_loan(
+            schemas.LoanCreate(lockers=["top"], days=1, trip=schemas.TripDetails(**trip) if trip else None),
+            self.db, self.auto)
+
+    def test_outdoor_loan_needs_where_who_and_climbing(self):
+        for trip in ({}, {"location": "Dalkey", "partners": "Sam"},
+                     {"location": "Dalkey", "partners": "  ", "climbing": "trad"}):
+            with self.subTest(trip=trip), self.assertRaises(HTTPException):
+                self.create_outdoor(**trip)
+
+    def test_outdoor_trip_saved_and_shown_to_admin(self):
+        loan = self.create_outdoor(location=" Dalkey ", partners="Sam", climbing="trad")
+        self.assertEqual(loan.trip, {"location": "Dalkey", "partners": "Sam", "climbing": "trad", "notes": None})
+        listed = admin.list_loans(False, self.db, self.auto)
+        self.assertEqual(listed[0]["trip"]["location"], "Dalkey")
+
+    def test_twall_loan_ignores_trip(self):
+        loan = loans.create_loan(
+            schemas.LoanCreate(lockers=["top"], days=1, loan_type="twall",
+                               trip=schemas.TripDetails(location="x", partners="y", climbing="z")),
+            self.db, self.auto)
+        self.assertIsNone(loan.trip)
 
     # --- Uploads ---
 
@@ -109,6 +136,16 @@ class LoansAndItemsTests(unittest.TestCase):
         for name in (None, "  "):
             with self.assertRaises(HTTPException):
                 items.update_item(1, schemas.ItemUpdate(name=name), self.db, self.auto)
+
+    def test_item_values_must_be_known(self):
+        for update in ({"category": "spaceship"}, {"locker": "basement"}, {"status": "lost"}):
+            with self.subTest(update=update), self.assertRaises(HTTPException):
+                items.update_item(1, schemas.ItemUpdate(**update), self.db, self.auto)
+        with self.assertRaises(HTTPException):
+            items.create_item(schemas.ItemCreate(name="Rope", category="spaceship"), self.db, self.auto)
+
+    def test_borrower_cannot_change_due_date(self):
+        self.assertNotIn("due_date", schemas.LoanUpdate.model_fields)
 
     def test_restore_makes_item_available(self):
         items.update_item(1, schemas.ItemUpdate(status="retired", available=False), self.db, self.auto)

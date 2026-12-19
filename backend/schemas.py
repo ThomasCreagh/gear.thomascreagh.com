@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr
 from typing import Optional, List
 from datetime import datetime
 from constants import CATEGORIES, CATEGORY_LABELS, LOCKERS, LOCKER_LABELS
@@ -22,7 +22,6 @@ class PasswordResetRequest(BaseModel):
 
 class PasswordResetConfirm(BaseModel):
     token: str
-    new_password: str = Field(min_length=8)
 
 # Users
 
@@ -31,19 +30,35 @@ class UserOut(BaseModel):
     id: int
     email: str
     name: Optional[str] = None
+    role: str
     is_admin: bool
-    is_approved: bool
     is_locked: bool
-    auto_approve: bool
+    notify_requests: bool = True
+    notify_overdue: bool = True
     created_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
 
 
+class UserCreate(BaseModel):
+    email: EmailStr
+    name: Optional[str] = None
+    role: str = "manual"
+
+
 class UserUpdate(BaseModel):
     name: Optional[str] = None
     email: Optional[EmailStr] = None
+
+
+class RoleUpdate(BaseModel):
+    role: str
+
+
+class NotificationSettings(BaseModel):
+    notify_requests: bool
+    notify_overdue: bool
 
 # Items
 
@@ -124,16 +139,23 @@ class LoanPhotoOut(BaseModel):
 # Loans
 
 
+class TripDetails(BaseModel):
+    location: str = ""   # where they are going
+    partners: str = ""   # who they are going with
+    climbing: str = ""   # what climbing they are doing
+    notes: Optional[str] = None
+
+
 class LoanCreate(BaseModel):
     lockers: List[str]
     days: Optional[int] = None
     start_date: Optional[datetime] = None
     loan_type: Optional[str] = "standard"  # standard | twall
+    trip: Optional[TripDetails] = None     # required for standard loans
 
 
 class LoanUpdate(BaseModel):
     item_ids: Optional[List[int]] = None
-    due_date: Optional[datetime] = None
 
 
 class LoanOut(BaseModel):
@@ -147,6 +169,7 @@ class LoanOut(BaseModel):
     start_date: Optional[datetime] = None
     status: str
     loan_type: str = "standard"
+    trip: Optional[TripDetails] = None
     created_at: datetime
     returned_at: Optional[datetime]
     photos: List[LoanPhotoOut] = []

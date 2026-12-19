@@ -11,36 +11,38 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.pop("DATABASE_URL_PATH", None)
 os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["SMTP_HOST"] = ""  # never send real email
 os.environ.pop("UPLOAD_DIR_PATH", None)
 _uploads = tempfile.TemporaryDirectory()
 os.environ["UPLOAD_DIR"] = _uploads.name
 
 from sqlalchemy import event
 from fastapi import HTTPException, UploadFile
+from clock import utcnow
 from database import Base, engine, SessionLocal
 import models
 import schemas
 from middleware import PerformanceMiddleware
 from routers import loans, admin
-from services.overdue import send_overdue_reminders
+from services.notifications import send_overdue_reminders
 
 
 class LoanPerformanceTests(unittest.TestCase):
     def setUp(self):
         Base.metadata.create_all(engine)
         self.db = SessionLocal()
-        user = models.User(email="test@example.com", password_hash="unused", is_approved=True, auto_approve=True)
+        user = models.User(email="test@example.com", password_hash="unused", role="auto")
         self.db.add(user)
         self.db.flush()
         self.user_id = user.id
         self.db.add_all([models.Item(id=i, name=f"Item {i}", locker="top") for i in range(1, 21)])
         for i in range(1, 13):
-            loan = models.Loan(user_id=user.id, item_ids=[1, 2, 3], lockers=["top"], status="active", due_date=datetime.utcnow() - timedelta(days=1))
+            loan = models.Loan(user_id=user.id, item_ids=[1, 2, 3], lockers=["top"], status="active", due_date=utcnow() - timedelta(days=1))
             loan.photos = [models.LoanPhoto(locker="top", photo_type="return", file_path="test.jpg")]
             self.db.add(loan)
         self.db.commit()
@@ -81,7 +83,7 @@ class LoanPerformanceTests(unittest.TestCase):
         ])
         self.db.commit()
         self.statements.clear()
-        loan = loans.create_loan(schemas.LoanCreate(lockers=["top", "bottom"], days=1), self.db, self.user)
+        loan = loans.create_loan(schemas.LoanCreate(lockers=["top", "bottom"], days=1, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing="trad")), self.db, self.user)
         self.assertEqual(loan.locker_codes, {"top": "new"})
         self.assertEqual(loan.door_code, "door")
         self.assertEqual(len([s for s in self.selects() if "FROM locker_codes" in s]), 1)
@@ -116,7 +118,7 @@ class LoanPerformanceTests(unittest.TestCase):
         self.db.commit()
 
         loan = loans.create_loan(
-            schemas.LoanCreate(lockers=["pad"], days=1), self.db, self.user
+            schemas.LoanCreate(lockers=["pad"], days=1, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing="trad")), self.db, self.user
         )
 
         self.assertIsNone(loan.locker_codes)
@@ -186,7 +188,7 @@ class LoanPerformanceTests(unittest.TestCase):
             loans.expand_gear_group(root, self.db)
 
     def test_autoclose_batches_all_items(self):
-        self.db.query(models.Loan).update({"loan_type": "twall", "created_at": datetime.utcnow() - timedelta(days=2)})
+        self.db.query(models.Loan).update({"loan_type": "twall", "created_at": utcnow() - timedelta(days=2)})
         self.db.query(models.Item).update({"available": False})
         self.db.commit()
         self.statements.clear()
@@ -205,12 +207,16 @@ class LoanPerformanceTests(unittest.TestCase):
         self.assertFalse(self.db.get(models.Item, 1).available)
 
     def test_overdue_batches_queries_and_consolidates_mail(self):
-        with patch("services.overdue.send_overdue_notice") as mail:
+        self.db.add(models.User(email="admin@example.com", password_hash="x", role="admin"))
+        self.db.commit()
+        self.statements.clear()
+        with patch("services.notifications.send_overdue_summary") as mail:
             result = send_overdue_reminders(self.db, self.user_id)
-        self.assertEqual(len(self.selects()), 2)
-        self.assertEqual(len(result), 1)
-        self.assertEqual(len(result[0]["loan_ids"]), 12)
+        # Loans with borrowers, their items, then the admins to email.
+        self.assertEqual(len(self.selects()), 3)
+        self.assertEqual(result, ["test@example.com"])
         mail.assert_called_once()
+        self.assertEqual(len(mail.call_args.args[1]), 12)
 
 
 class MiddlewareTests(unittest.TestCase):

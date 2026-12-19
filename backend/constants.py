@@ -1,5 +1,8 @@
 """Shared domain values used by the API and database models."""
 
+# Bump on every significant release; also update VERSION in frontend/static/constants.js.
+VERSION = "3.0"
+
 LOCKERS = ["outdoor", "top", "bottom", "pad"]
 LOCKER_LABELS = {
     "outdoor": "Outdoor Locker",
@@ -9,6 +12,17 @@ LOCKER_LABELS = {
 }
 
 ITEM_STATUSES = ["active", "retired", "missing"]
+
+# Account levels, lowest to highest. Admins and developers also get every
+# loan approved automatically; developers additionally see the audit log.
+ROLES = ["manual", "auto_twall", "auto", "admin", "developer"]
+ROLE_LABELS = {
+    "manual": "Manual approval",
+    "auto_twall": "Auto T-wall",
+    "auto": "Auto all",
+    "admin": "Admin",
+    "developer": "Developer",
+}
 
 CATEGORIES = [
     "harness", "pad", "rope", "cam", "quickdraw", "nut", "carabiner",

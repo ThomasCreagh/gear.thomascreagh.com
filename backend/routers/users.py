@@ -1,15 +1,16 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
-from datetime import datetime, timedelta
+from datetime import timedelta
+from clock import utcnow
 import hashlib
 import secrets
 
 from database import get_db
 import models
 import schemas
-from auth import verify_password, create_access_token, get_current_user, hash_password
+from auth import verify_password, create_access_token, get_current_user, generate_password, hash_password
 from services.users import find_user_by_email
-from mailer import send_password_reset
+from mailer import send_new_password, send_password_reset
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -48,21 +49,6 @@ def me(current_user: models.User = Depends(get_current_user)):
     return current_user
 
 
-@router.post("/change-password")
-def change_password(
-    old_password: str,
-    new_password: str,
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    if not verify_password(old_password, current_user.password_hash):
-        raise HTTPException(
-            status_code=400, detail="Incorrect current password")
-    current_user.password_hash = hash_password(new_password)
-    db.commit()
-    return {"message": "Password changed"}
-
-
 @router.post("/forgot-password")
 def forgot_password(
     request: schemas.PasswordResetRequest,
@@ -77,7 +63,7 @@ def forgot_password(
     if not user:
         return response
 
-    now = datetime.utcnow()
+    now = utcnow()
     recent = db.query(models.PasswordResetToken).filter(
         models.PasswordResetToken.user_id == user.id,
         models.PasswordResetToken.created_at > now - RESET_RATE_WINDOW,
@@ -102,17 +88,24 @@ def forgot_password(
 
 
 @router.post("/reset-password")
-def reset_password(request: schemas.PasswordResetConfirm, db: Session = Depends(get_db)):
+def reset_password(
+    request: schemas.PasswordResetConfirm,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
+    # Confirming the emailed link proves the request came from the account
+    # owner, so only then is the password replaced with a new random one.
     reset = db.query(models.PasswordResetToken).filter(
         models.PasswordResetToken.token_hash == _hash_reset_token(request.token)
     ).first()
-    now = datetime.utcnow()
+    now = utcnow()
     if not reset or reset.used_at or reset.expires_at < now:
         raise HTTPException(
             status_code=400, detail="This reset link is invalid or has expired")
 
     user = db.get(models.User, reset.user_id)
-    user.password_hash = hash_password(request.new_password)
+    password = generate_password()
+    user.password_hash = hash_password(password)
     # Using one link cancels any other outstanding links for the account.
     db.query(models.PasswordResetToken).filter(
         models.PasswordResetToken.user_id == user.id,
@@ -120,4 +113,6 @@ def reset_password(request: schemas.PasswordResetConfirm, db: Session = Depends(
     ).update({"used_at": now})
     db.add(models.AuditLog(user_id=user.id, action="password_reset_self"))
     db.commit()
-    return {"message": "Password reset"}
+
+    background_tasks.add_task(send_new_password, user.email, password)
+    return {"message": "A new password has been emailed to you"}

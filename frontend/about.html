@@ -4,74 +4,108 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — How It Works</title>
-  <link rel="stylesheet" href="static/style.css">
+  <link rel="stylesheet" href="static/style.css?v=3.0">
   <style>
-    .steps { list-style:none; padding:0; margin:0; counter-reset:step; }
-    .steps li {
-      counter-increment: step;
-      position:relative;
-      padding:0.75rem 0 0.75rem 2.75rem;
-      border-bottom:1px solid var(--border);
-    }
-    .steps li:last-child { border-bottom:none; }
-    .steps li::before {
-      content: counter(step);
-      position:absolute; left:0; top:0.65rem;
-      width:1.8rem; height:1.8rem;
-      background:var(--primary); color:#fff;
-      border-radius:50%;
-      display:flex; align-items:center; justify-content:center;
-      font-size:0.85rem; font-weight:700;
-    }
-    .steps-card { margin-bottom:2rem; }
-    .steps-card h2 { margin-top:0; }
+    .guide { max-width: 720px; }
+    .guide .lead { color: var(--muted); font-size: 1.05rem; margin-bottom: 2rem; }
+    .guide section { margin-bottom: 2.25rem; }
+    .guide h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
+    .guide p, .guide li { font-size: 0.95rem; }
+    .guide p + p { margin-top: 0.6rem; }
+    .guide ol, .guide ul { padding-left: 1.25rem; margin: 0.5rem 0; }
+    .guide li { margin: 0.3rem 0; }
+    .guide table { margin-top: 0.5rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+    .guide nav.contents { position: static; display: block; background: none; border: none; backdrop-filter: none; padding: 0; margin-bottom: 2rem; }
+    .guide nav.contents a { margin-right: 1rem; font-size: 0.9rem; }
+    .note { background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 0.75rem 1rem; border-radius: 0 8px 8px 0; margin-top: 0.75rem; }
   </style>
 </head>
 <body>
-<nav>
-  <span class="logo">⛺ Gear</span>
-  <div>
-    <a href="gear.html">Browse</a>
-    <a href="myloans.html">My Loans</a>
-    <a href="about.html" style="font-weight:700">How It Works</a>
-    <a href="#" onclick="logout()">Logout</a>
-  </div>
-</nav>
+<nav id="site-nav"></nav>
 
-<div class="container">
-  <h1>How It Works</h1>
+<div class="container guide">
+  <h1>How it works</h1>
+  <p class="lead">Everything you can do on this site, from your first login to bringing the gear back.</p>
 
-  <div class="card steps-card">
-    <h2>📦 Borrowing Gear</h2>
-    <ol class="steps">
-      <li>Browse the gear page. Photos, descriptions, tags, and availability help you identify the exact items you need. Gear groups such as a Nuts group or Trad Rack can be added together.</li>
-      <li>Open <strong>My Loans</strong> and start a loan.</li>
-      <li>Choose <strong>T-wall</strong> for climbing at Trinity Wall, or <strong>Outdoor</strong> for taking gear away.</li>
-      <li>For an outdoor loan, choose the start and end dates. You can book from today or for a future date.</li>
-      <li>If you have automatic access, the loan starts immediately. Otherwise, your request is sent to Tom for approval.</li>
-      <li>Take the gear you need from the locker. No verification code or combination code is required for borrowing.</li>
-      <li>Use the Trinity Wall door code shown on your loan when access to the wall is required. This code is provided for both T-wall and Outdoor loans.</li>
-      <li>In My Loans, search by tag or name and log every item you take.</li>
+  <nav class="contents">
+    <a href="#account">Your account</a>
+    <a href="#twall">Trinity Wall</a>
+    <a href="#outdoor">Outdoor trips</a>
+    <a href="#logging">Logging gear</a>
+    <a href="#returning">Returning</a>
+    <a href="#help">Help</a>
+  </nav>
+
+  <section id="account">
+    <h2>Your account</h2>
+    <p>Tom creates accounts in person. Bring your TCD card and email address, and the site emails you a password.
+      If you ever need a new one, press <strong>Forgot password?</strong> on the login page: you'll get an email
+      with a link, and pressing the button on that page emails you a fresh random password. Your old password keeps
+      working until you do.</p>
+    <p>Each account has a level that decides which loans start straight away:</p>
+    <table>
+      <thead><tr><th>Level</th><th>Trinity Wall</th><th>Outdoor</th></tr></thead>
+      <tbody>
+        <tr><td>Manual approval</td><td>Tom approves</td><td>Tom approves</td></tr>
+        <tr><td>Auto T-wall</td><td>Starts straight away</td><td>Tom approves</td></tr>
+        <tr><td>Auto all</td><td>Starts straight away</td><td>Starts straight away</td></tr>
+      </tbody>
+    </table>
+    <p>Loans that start straight away show the locker and door codes on the loan. Loans that need approval don't.</p>
+  </section>
+
+  <section id="twall">
+    <h2>Borrowing at Trinity Wall</h2>
+    <ol>
+      <li>Open <strong>My Loans</strong> and press <strong>+ Start a Loan</strong>.</li>
+      <li>Read and accept the safety note, then choose <strong>Trinity Wall</strong>.</li>
+      <li>If your loan starts straight away, the codes appear on screen. Otherwise it waits for Tom.</li>
+      <li>When you're done, put everything back and press <strong>Done — return gear</strong>.
+        No photos are needed, and anything you forget to close is closed automatically after 24 hours.</li>
     </ol>
-  </div>
+  </section>
 
-  <div class="card steps-card">
-    <h2>↩️ Returning Gear</h2>
-    <ol class="steps">
-      <li>Return every item to its correct locker, placed neatly and safely 🙏</li>
-      <li>Open <strong>My Loans</strong> and find the active loan.</li>
-      <li>Upload a photo for each locker used, showing that the gear has been returned.</li>
-      <li>Click <strong>Confirm Return</strong>. The system records the return and updates availability.</li>
+  <section id="outdoor">
+    <h2>Taking gear outside</h2>
+    <ol>
+      <li>Start a loan as above and choose <strong>Outside</strong>.</li>
+      <li>Pick the lockers you'll take gear from, and your first and last day. Both days count, so the
+        1st to the 8th is an 8-day loan. Loans can be up to 14 days.</li>
+      <li>Say where you're going, who with and what climbing you're doing. Anything else Tom should know is optional.</li>
+      <li>If your account starts outdoor loans straight away, you get the codes. Otherwise Tom is emailed your
+        answers and approves or denies the request.</li>
     </ol>
-  </div>
+    <p class="note">Your loan is due at the end of your last day. From the next day it shows as <strong>Overdue</strong>,
+      and Tom gets a daily summary of overdue loans so he can get in touch if needed.</p>
+  </section>
 
-  <div class="card" style="background:#fff3cd;border:1px solid #f39c12">
-    <h2>❓ Need Help?</h2>
-    <p>Locked out, item missing, or something not working? Contact Tom in person or text him on Whatsapp.</p>
-  </div>
+  <section id="logging">
+    <h2>Logging what you take</h2>
+    <p>Every piece of gear has a tag number. On an active outdoor loan, search by tag, name or group
+      (such as a trad rack) and pick each item you take. Groups are added in one go when every item in them is
+      available and you opened the lockers they live in. Remove an item with <strong>×</strong> if you put it back.</p>
+    <p>The <strong>Browse</strong> page shows all gear, photos and what's currently out.</p>
+  </section>
+
+  <section id="returning">
+    <h2>Bringing it back</h2>
+    <ol>
+      <li>Put every item back in its locker, neatly.</li>
+      <li>On the loan in <strong>My Loans</strong>, upload a photo of each locker you used, showing the gear returned.</li>
+      <li>Press <strong>Confirm Return</strong>. The gear shows as available again straight away.</li>
+    </ol>
+  </section>
+
+  <section id="help">
+    <h2>Help</h2>
+    <p>If your account is locked you can still see and return your loans, but you can't start new ones.
+      For that, or for missing gear or anything not working, talk to Tom in person or on WhatsApp.</p>
+  </section>
 </div>
 
-<script src="static/api.js"></script>
+<script src="static/constants.js?v=3.0"></script>
+<script src="static/api.js?v=3.0"></script>
+<script src="static/nav.js?v=3.0"></script>
 <script>requireAuth();</script>
 </body>
 </html>

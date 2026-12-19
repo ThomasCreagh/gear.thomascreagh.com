@@ -44,3 +44,28 @@ ALTER TABLE loans ADD COLUMN IF NOT EXISTS start_date TIMESTAMP;
 ALTER TABLE gear_groups ADD COLUMN IF NOT EXISTS image_path VARCHAR;
 ALTER TABLE gear_groups ADD COLUMN IF NOT EXISTS group_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
 UPDATE loans SET status = 'active' WHERE status = 'pending_verification';
+
+-- v3.0: replace is_admin / auto_approve flags with a single role.
+-- Existing admins become developers. The old columns are left unused.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name='users' AND column_name='role'
+    ) THEN
+        ALTER TABLE users ADD COLUMN role VARCHAR NOT NULL DEFAULT 'manual';
+        UPDATE users SET role = CASE
+            WHEN is_admin THEN 'developer'
+            WHEN auto_approve THEN 'auto'
+            ELSE 'manual'
+        END;
+    END IF;
+END $$;
+UPDATE loans SET locker_codes = NULL, door_code = NULL WHERE status = 'pending_review';
+
+-- v3.0: per-admin email notification choices.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_requests BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_overdue BOOLEAN NOT NULL DEFAULT TRUE;
+
+-- v3.0: trip details asked for on outdoor loans.
+ALTER TABLE loans ADD COLUMN IF NOT EXISTS trip JSONB;

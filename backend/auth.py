@@ -1,4 +1,6 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
+from clock import utcnow
+import secrets
 from typing import Optional
 import jwt
 from passlib.context import CryptContext
@@ -28,7 +30,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     to_encode = data.copy()
-    expire = datetime.utcnow() + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
+    expire = utcnow() + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     to_encode["exp"] = expire
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -57,12 +59,11 @@ def get_current_user(
     return user
 
 
-def get_approved_user(current_user: models.User = Depends(get_current_user)):
+def get_unlocked_user(current_user: models.User = Depends(get_current_user)):
+    """For starting or changing loans. Locked users can still view and return."""
     if current_user.is_locked:
         raise HTTPException(
-            status_code=403, detail="Account locked due to overdue items")
-    if not current_user.is_approved:
-        raise HTTPException(status_code=403, detail="Account not yet approved")
+            status_code=403, detail="Your account is locked. Contact Tom.")
     return current_user
 
 
@@ -70,3 +71,13 @@ def get_admin_user(current_user: models.User = Depends(get_current_user)):
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
+
+
+def get_developer_user(current_user: models.User = Depends(get_admin_user)):
+    if not current_user.is_developer:
+        raise HTTPException(status_code=403, detail="Developer access required")
+    return current_user
+
+
+def generate_password() -> str:
+    return secrets.token_urlsafe(10)
