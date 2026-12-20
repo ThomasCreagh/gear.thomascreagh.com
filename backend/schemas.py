@@ -142,7 +142,7 @@ class LoanPhotoOut(BaseModel):
 class TripDetails(BaseModel):
     location: str = ""   # where they are going
     partners: str = ""   # who they are going with
-    climbing: str = ""   # what climbing they are doing
+    climbing: List[str] = []   # CLIMBING_TYPES they are doing
     notes: Optional[str] = None
 
 

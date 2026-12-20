@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — My Loans</title>
-  <link rel="stylesheet" href="static/style.css?v=3.0">
+  <link rel="stylesheet" href="static/style.css?v=3.1">
   <style>
     /* ── Step wizard ── */
     .wizard { display:flex; gap:0.5rem; margin-bottom:1.5rem; flex-wrap:wrap; }
@@ -206,10 +206,9 @@
         <label for="trip-partners">Who are you going with?</label>
         <input type="text" id="trip-partners" placeholder="Names of your climbing partners">
       </div>
-      <div class="form-group">
-        <label for="trip-climbing">What climbing are you doing?</label>
-        <input type="text" id="trip-climbing" placeholder="e.g. trad, sport, bouldering">
-      </div>
+      <fieldset class="form-group check-list" id="trip-climbing">
+        <legend>What climbing are you doing? <span style="color:var(--muted);font-weight:normal">(tick all that apply)</span></legend>
+      </fieldset>
       <div class="form-group">
         <label for="trip-notes">Anything else Tom should know? <span style="color:var(--muted);font-weight:normal">(optional)</span></label>
         <textarea id="trip-notes" rows="2"></textarea>
@@ -265,13 +264,16 @@
   </div>
 </div>
 
-<script src="static/constants.js?v=3.0"></script>
-<script src="static/api.js?v=3.0"></script>
-<script src="static/nav.js?v=3.0"></script>
+<script src="static/constants.js?v=3.1"></script>
+<script src="static/api.js?v=3.1"></script>
+<script src="static/nav.js?v=3.1"></script>
 <script>
   requireAuth();
 
   const LOCKER_ICONS   = { outdoor:"🧗", top:"🔝", bottom:"📦", pad:"🛏️" };
+
+  document.getElementById("trip-climbing").insertAdjacentHTML("beforeend", Object.entries(CLIMBING_LABELS).map(([value, label]) =>
+    `<label><input type="checkbox" value="${value}"> ${label}</label>`).join(""));
 
   let allItems = [];
   let allLoans = [];
@@ -454,7 +456,7 @@
             <div class="loan-title">Loan #${loan.id} — ${lockerList}</div>
             <div class="loan-meta">
               Due: ${due}${overdue ? ' <span style="color:var(--danger)">⚠ Overdue</span>' : ''}
-              · Started: ${new Date(loan.created_at).toLocaleDateString()}
+              · Started: ${parseUtc(loan.created_at).toLocaleDateString()}
             </div>
             ${loan.item_ids && loan.item_ids.length
               ? `<div class="loan-meta" style="margin-top:0.2rem">Items: ${loan.item_ids.map(itemName).join(", ")}</div>`
@@ -472,7 +474,7 @@
 
   function renderPastLoan(loan) {
     const due      = formatDueDate(loan.due_date);
-    const returned = loan.returned_at ? new Date(loan.returned_at).toLocaleDateString() : null;
+    const returned = loan.returned_at ? parseUtc(loan.returned_at).toLocaleDateString() : null;
     const lockerList = (loan.lockers || []).map(l => LOCKER_LABELS[l] || l).join(", ") || "—";
     const names    = (loan.item_ids || []).map(itemName).join(", ") || "No items logged";
     return `
@@ -504,7 +506,8 @@
     document.getElementById("modal-end-date").min = dateValue(today);
     document.getElementById("modal-start-date").value = dateValue(today);
     document.getElementById("modal-end-date").value = dateValue(nextWeek);
-    ["trip-location", "trip-partners", "trip-climbing", "trip-notes"].forEach(id => document.getElementById(id).value = "");
+    ["trip-location", "trip-partners", "trip-notes"].forEach(id => document.getElementById(id).value = "");
+    document.querySelectorAll("#trip-climbing input").forEach(box => box.checked = false);
     document.getElementById("modal-err-location").style.display = "none";
     document.getElementById("modal-step-disclaimer").style.display = "block";
     document.getElementById("modal-step-location").style.display  = "none";
@@ -577,10 +580,10 @@
     const trip = {
       location: document.getElementById("trip-location").value.trim(),
       partners: document.getElementById("trip-partners").value.trim(),
-      climbing: document.getElementById("trip-climbing").value.trim(),
+      climbing: [...document.querySelectorAll("#trip-climbing input:checked")].map(box => box.value),
       notes: document.getElementById("trip-notes").value.trim() || null,
     };
-    if (!trip.location || !trip.partners || !trip.climbing)
+    if (!trip.location || !trip.partners || !trip.climbing.length)
       return showError(errEl, "Say where you're going, who with, and what climbing you're doing.");
 
     try {
@@ -735,7 +738,7 @@
     err.style.display = "none"; suc.style.display = "none";
     try {
       const result = await apiFetch(`/loans/${loanId}/return`, { method:"POST" });
-      suc.textContent = `✓ Return logged at ${new Date(result.returned_at).toLocaleString()}. Thanks!`;
+      suc.textContent = `✓ Return logged at ${parseUtc(result.returned_at).toLocaleString()}. Thanks!`;
       suc.style.display = "block";
       if (result.loan) applyLoan(result.loan);
       else await reload();

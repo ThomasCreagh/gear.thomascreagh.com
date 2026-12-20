@@ -1,8 +1,8 @@
-"""Emails to admins: loans awaiting approval and the overdue summary.
+"""Loan emails: requests and the overdue summary to admins, decisions to borrowers.
 
-Each admin chooses which of these they receive (User.notify_requests and
-User.notify_overdue). Borrowers are never emailed about overdue loans; admins
-decide whether to contact them.
+Each admin chooses which admin emails they receive (User.notify_requests and
+User.notify_overdue). Borrowers hear when a request is approved or denied, but
+are never emailed about overdue loans; admins decide whether to contact them.
 """
 
 from datetime import timedelta
@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session, joinedload
 
 import models
 from clock import utcnow
-from constants import LOCKER_LABELS, ROLE_LABELS
-from mailer import send_loan_request, send_overdue_summary
+from constants import CLIMBING_LABELS, LOCKER_LABELS, ROLE_LABELS
+from mailer import send_loan_decision, send_loan_request, send_overdue_summary
 
 
 def admin_emails(db: Session, setting: str) -> list[str]:
@@ -38,6 +38,14 @@ def item_label(item: models.Item) -> str:
     return f"{label} — {item.description}" if item.description else label
 
 
+def loan_rows(loan: models.Loan) -> list[tuple[str, str]]:
+    return [
+        ("Type", "Trinity Wall" if loan.loan_type == "twall" else "Outdoor"),
+        ("Dates", f"{loan.start_date.strftime('%a %d %b %Y')} to {last_day(loan)}" if loan.start_date else last_day(loan)),
+        ("Lockers", ", ".join(LOCKER_LABELS.get(l, l) for l in loan.lockers or [])),
+    ]
+
+
 def notify_loan_request(db: Session, loan: models.Loan, user: models.User):
     recipients = admin_emails(db, "notify_requests")
     if not recipients:
@@ -45,19 +53,22 @@ def notify_loan_request(db: Session, loan: models.Loan, user: models.User):
     rows = [
         ("Borrower", borrower_label(user)),
         ("Account level", ROLE_LABELS.get(user.role, user.role)),
-        ("Type", "Trinity Wall" if loan.loan_type == "twall" else "Outdoor"),
-        ("Dates", f"{loan.start_date.strftime('%a %d %b %Y')} to {last_day(loan)}" if loan.start_date else last_day(loan)),
-        ("Lockers", ", ".join(LOCKER_LABELS.get(l, l) for l in loan.lockers or [])),
+        *loan_rows(loan),
     ]
     if loan.trip:
         rows += [
             ("Where", loan.trip.get("location")),
             ("Who with", loan.trip.get("partners")),
-            ("Climbing", loan.trip.get("climbing")),
+            ("Climbing", ", ".join(CLIMBING_LABELS.get(c, c) for c in loan.trip.get("climbing") or [])),
             ("Notes", loan.trip.get("notes")),
         ]
     for email in recipients:
         send_loan_request(email, borrower_label(user), rows)
+
+
+def notify_loan_decision(loan: models.Loan, approved: bool):
+    if loan.user:
+        send_loan_decision(loan.user.email, approved, loan_rows(loan))
 
 
 def send_overdue_reminders(db: Session, triggered_by: int | None) -> list[str]:

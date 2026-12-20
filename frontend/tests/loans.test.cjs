@@ -12,15 +12,19 @@ function setup() {
   const context = vm.createContext({
     requireAuth() {},
     formatDueDate: date => String(date),
+    parseUtc: value => new Date(`${value}Z`),
     esc: value => String(value ?? ''),
     FormData,
     LOCKER_LABELS: { top: 'Top', bottom: 'Bottom' },
+    CLIMBING_LABELS: { trad: 'Trad', sport: 'Sport' },
     document: {
-      // The start-loan form reads the selected locker buttons.
-      querySelectorAll: () => [{ dataset: { locker: 'top' } }],
+      // The start-loan form reads the ticked climbing types and selected locker buttons.
+      querySelectorAll: selector => selector.includes('trip-climbing')
+        ? [{ value: 'trad' }, { value: 'sport' }]
+        : [{ dataset: { locker: 'top' } }],
       getElementById(id) {
         if (!elements.has(id)) elements.set(id, {
-          style: {}, classList: { contains: () => true, remove() {} },
+          style: {}, classList: { contains: () => true, remove() {} }, insertAdjacentHTML() {},
         });
         return elements.get(id);
       },
@@ -78,11 +82,10 @@ test('creating a loan and closing its modal does not trigger redundant reloads',
     document.getElementById("modal-end-date").value = "2026-10-04";
     document.getElementById("trip-location").value = "Dalkey";
     document.getElementById("trip-partners").value = "Sam";
-    document.getElementById("trip-climbing").value = "trad";
     document.getElementById("trip-notes").value = "";
     modalNextToLoan()`);
   assert.deepEqual(JSON.parse(requests[0].options.body).trip,
-    { location: 'Dalkey', partners: 'Sam', climbing: 'trad', notes: null });
+    { location: 'Dalkey', partners: 'Sam', climbing: ['trad', 'sport'], notes: null });
   run('closeStartModal()');
   assert.equal(requests.length, 1);
   assert.equal(run('allLoans[0].id'), 2);

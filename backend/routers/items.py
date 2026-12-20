@@ -7,6 +7,7 @@ from database import get_db
 import models
 import schemas
 from auth import get_current_user, get_admin_user
+from services.inventory import held_item_ids
 from services.uploads import save_image
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -162,6 +163,8 @@ def update_item(item_id: int, item: schemas.ItemUpdate, db: Session = Depends(ge
     # Apply every field the client sent, including null, so fields can be cleared.
     changes = item.model_dump(exclude_unset=True)
     validate_item_fields(changes)
+    if changes.get("available") and item_id in held_item_ids(db):
+        raise HTTPException(status_code=400, detail="This item is on an active loan. Mark that loan returned first.")
     for k, v in changes.items():
         setattr(db_item, k, v)
     db.add(models.AuditLog(user_id=admin.id, action="item_updated",
@@ -176,6 +179,10 @@ def delete_item(item_id: int, db: Session = Depends(get_db), admin: models.User 
     db_item = db.query(models.Item).filter(models.Item.id == item_id).first()
     if not db_item:
         raise HTTPException(status_code=404, detail="Item not found")
+    # Groups list their item ids, so take the item out of any that include it.
+    for group in db.query(models.GearGroup).all():
+        if item_id in (group.item_ids or []):
+            group.item_ids = [i for i in group.item_ids if i != item_id]
     db.delete(db_item)
     db.add(models.AuditLog(user_id=admin.id,
            action="item_deleted", details=f"Item {item_id}"))

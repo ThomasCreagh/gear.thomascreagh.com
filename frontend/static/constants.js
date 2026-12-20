@@ -2,7 +2,7 @@
 
 // Shown in the nav. Bump on every significant release, together with VERSION
 // in backend/constants.py and the ?v= on script and stylesheet links.
-const VERSION = "3.0";
+const VERSION = "3.1";
 const LOCKER_LABELS = {
   outdoor: "Outdoor Locker",
   top: "Top Locker",
@@ -15,6 +15,14 @@ const CATEGORY_LABELS = {
   quickdraw: "Quickdraw", nut: "Nut", carabiner: "Carabiner",
   helmet: "Helmet", belay_device: "Belay Device", sling: "Sling",
   rope_protector: "Rope Protector", misc_trad: "Misc Trad", misc: "Misc",
+};
+
+const CLIMBING_LABELS = {
+  trad: "Trad",
+  sport: "Sport",
+  outdoor_top_rope: "Outdoor top rope",
+  indoor_top_rope: "Indoor top rope",
+  bouldering: "Bouldering",
 };
 
 const ROLE_LABELS = {

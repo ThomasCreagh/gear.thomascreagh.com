@@ -25,6 +25,7 @@ from middleware import PerformanceMiddleware
 from routers import users, items, loans, admin
 from services.errors import report_error
 from services.notifications import send_overdue_reminders
+from services.uploads import backfill_thumbnails
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -103,6 +104,8 @@ async def lifespan(app: FastAPI):
     # Close T-wall loans after 24h, and email admins a summary of overdue loans each morning.
     scheduler.add_job(run_job, "interval", minutes=15, args=["T-wall auto-close", loans.run_twall_autoclose])
     scheduler.add_job(run_job, "cron", hour=9, args=["Overdue summary", lambda db: send_overdue_reminders(db, None)])
+    # Once, at startup: previews for photos uploaded before v3.1.
+    scheduler.add_job(run_job, args=["Thumbnail backfill", lambda db: backfill_thumbnails(UPLOAD_DIR)])
     scheduler.start()
     yield
     scheduler.shutdown(wait=False)

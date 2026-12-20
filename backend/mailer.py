@@ -83,6 +83,20 @@ def send_loan_request(to: str, borrower: str, rows: list[tuple[str, str]]):
     """)
 
 
+def send_loan_decision(to: str, approved: bool, rows: list[tuple[str, str]]):
+    # Codes are left out on purpose: they're shown on the site, not in inboxes.
+    if approved:
+        subject, message = "Your gear request was approved", \
+            f'<p>Your request was approved. <a href="{SITE_URL}/myloans.html">Open My Loans</a> to see your codes.</p>'
+    else:
+        subject, message = "Your gear request was denied", \
+            "<p>Your request was denied. Talk to Tom if you'd like to know why.</p>"
+    send_email(to, subject, f"""
+        {message}
+        {details_table(rows)}
+    """)
+
+
 def send_overdue_summary(to: str, loans: list[list[tuple[str, str]]]):
     sections = "<hr>".join(details_table(rows) for rows in loans)
     send_email(to, f"Overdue gear: {len(loans)} loan{'s' if len(loans) != 1 else ''}", f"""

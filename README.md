@@ -2,7 +2,7 @@
 
 A web-based gear borrowing and return system for [gear.thomascreagh.com](https://gear.thomascreagh.com). Members browse the gear, start loans for Trinity Wall or outdoor trips, log what they take, and return it to physical lockers with a photo. Admins manage accounts, approve loans and look after the catalogue.
 
-**Version 3.0.** The version is shown in the nav. Bump it on every significant release in three places: `VERSION` in `backend/constants.py`, `VERSION` in `frontend/static/constants.js`, and the `?v=` on script and stylesheet links (so browsers fetch the new files).
+**Version 3.1.** The version is shown in the nav. Bump it on every significant release in three places: `VERSION` in `backend/constants.py`, `VERSION` in `frontend/static/constants.js`, and the `?v=` on script and stylesheet links (so browsers fetch the new files).
 
 ---
 
@@ -10,8 +10,9 @@ A web-based gear borrowing and return system for [gear.thomascreagh.com](https:/
 
 - Five account levels deciding which loans start automatically (see below)
 - Trinity Wall and outdoor loans; outdoor loans ask where, who with and what climbing
-- Locker and door codes shown only on loans that start automatically
+- Locker and door codes shown once a loan is active (straight away, or when an admin approves it)
 - Return photo required for each locker on outdoor loans
+- Photos get a small preview on upload for fast lists; click one to see it full size
 - Email to admins when a loan needs approval, and a daily overdue summary (each admin chooses)
 - Random passwords by email; self-service reset by emailed link (rate limited)
 - Audit log of every action (developers only)
@@ -88,12 +89,14 @@ Only developers can grant or remove the Developer level, and nobody can change t
 1. My Loans → Start a Loan → accept the safety note
 2. **Trinity Wall**: one tap; closes itself after 24 hours if not returned
 3. **Outdoor**: choose lockers, first and last day (both included, max 14 days) and answer the trip questions
-4. Loans that start automatically show the codes; others email opted-in admins with the details and wait for approval
+4. Loans that start automatically show the codes; others email opted-in admins with the details and wait for approval.
+   Approving gives the borrower the codes; approving or denying emails the borrower
 5. The member logs each item taken by tag, name or gear group
 
 ### Returning
 1. Put the gear back, upload a photo of each locker used (outdoor loans), press Confirm Return
-2. Item availability updates immediately
+2. Item availability updates immediately. An item is available only when no active loan holds it,
+   so admins can't mark an item in while it is on a loan
 
 ### Overdue
 A loan is due at the end of its last booked day. Each morning at 9:00, admins who opted in get one email listing every overdue loan; they decide whether to contact the borrower. The "Email overdue summary now" button sends it on demand.
@@ -179,7 +182,9 @@ node --test frontend/tests/loans.test.cjs
 ## Security Notes
 
 - Never commit `.env`; rotating `SECRET_KEY` signs everyone out
-- Uploads are accepted only when the file's contents are a JPEG, PNG, WebP or GIF, up to 15 MB
+- Uploads are accepted only when the file's contents are a JPEG, PNG, WebP or GIF, up to 15 MB,
+  that Pillow can decode (60 megapixels max). Previews are saved to `uploads/thumbs/`, and any missing
+  ones are made in the background at startup
 - Typed-in text is escaped before it is shown on a page or in an email
 
 ## Performance and verification

@@ -116,6 +116,21 @@ function esc(value) {
 
 // Loans are due at midnight at the start of the day after the last booked
 // day, so show the last day the gear may be kept rather than that midnight.
+// <img> showing the small preview the server makes for each upload. Photos
+// uploaded before previews existed fall back to the full image. `name` is a
+// server-generated filename, so it is safe to put in the markup.
+function uploadImg(name, attrs = "") {
+  const thumb = `/uploads/thumbs/${name.replace(/\.[^.]+$/, "")}.webp`;
+  return `<img src="${thumb}" onerror="this.onerror=null; this.src='/uploads/${name}'" loading="lazy" decoding="async" ${attrs}>`;
+}
+
+// Server timestamps (created, returned, logged) are UTC but sent without a
+// zone, which browsers would read as local time: an hour out in summer.
+// Due and start dates are calendar dates, so they don't go through this.
+function parseUtc(value) {
+  return new Date(/Z|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
+}
+
 function formatDueDate(dueDate) {
   if (!dueDate) return "—";
   return new Date(new Date(dueDate).getTime() - 1).toLocaleDateString();

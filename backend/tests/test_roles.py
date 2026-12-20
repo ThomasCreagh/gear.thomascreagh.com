@@ -37,7 +37,7 @@ class RoleTests(unittest.TestCase):
 
     def loan_status(self, role, loan_type):
         loan = loans.create_loan(
-            schemas.LoanCreate(lockers=["top"], days=1, loan_type=loan_type, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing="trad")), self.db, self.users[role])
+            schemas.LoanCreate(lockers=["top"], days=1, loan_type=loan_type, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing=["trad"])), self.db, self.users[role])
         return loan.status, bool(loan.locker_codes)
 
     def test_each_level_approves_the_right_loan_types(self):

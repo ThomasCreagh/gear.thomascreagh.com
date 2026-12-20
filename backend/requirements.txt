@@ -8,3 +8,4 @@ pydantic[email]
 python-dotenv
 python-multipart
 apscheduler
+Pillow

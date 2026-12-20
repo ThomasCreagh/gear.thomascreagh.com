@@ -29,6 +29,7 @@
         openpyxl
         pandas
         apscheduler
+        pillow
       ]);
     in
     {

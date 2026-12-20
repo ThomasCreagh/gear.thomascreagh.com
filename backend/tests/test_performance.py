@@ -30,6 +30,13 @@ import schemas
 from middleware import PerformanceMiddleware
 from routers import loans, admin
 from services.notifications import send_overdue_reminders
+from PIL import Image
+
+
+def jpeg_bytes():
+    out = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(out, "JPEG")
+    return out.getvalue()
 
 
 class LoanPerformanceTests(unittest.TestCase):
@@ -57,6 +64,12 @@ class LoanPerformanceTests(unittest.TestCase):
         self.db.close()
         Base.metadata.drop_all(engine)
 
+    def only_loan_one_holds_items(self):
+        # Every fixture loan holds items 1-3, and an item stays out while any
+        # active loan holds it; these tests are about loan 1 on its own.
+        for loan in self.db.query(models.Loan).filter(models.Loan.id != 1):
+            loan.item_ids = []
+
     def selects(self):
         return [s for s in self.statements if s.lstrip().upper().startswith("SELECT")]
 
@@ -83,7 +96,7 @@ class LoanPerformanceTests(unittest.TestCase):
         ])
         self.db.commit()
         self.statements.clear()
-        loan = loans.create_loan(schemas.LoanCreate(lockers=["top", "bottom"], days=1, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing="trad")), self.db, self.user)
+        loan = loans.create_loan(schemas.LoanCreate(lockers=["top", "bottom"], days=1, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing=["trad"])), self.db, self.user)
         self.assertEqual(loan.locker_codes, {"top": "new"})
         self.assertEqual(loan.door_code, "door")
         self.assertEqual(len([s for s in self.selects() if "FROM locker_codes" in s]), 1)
@@ -118,13 +131,14 @@ class LoanPerformanceTests(unittest.TestCase):
         self.db.commit()
 
         loan = loans.create_loan(
-            schemas.LoanCreate(lockers=["pad"], days=1, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing="trad")), self.db, self.user
+            schemas.LoanCreate(lockers=["pad"], days=1, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing=["trad"])), self.db, self.user
         )
 
         self.assertIsNone(loan.locker_codes)
         self.assertEqual(loan.door_code, "door-code")
 
     def test_edit_batches_item_reads_and_preserves_availability(self):
+        self.only_loan_one_holds_items()
         self.db.query(models.Item).filter(models.Item.id.in_([1, 2, 3])).update({"available": False})
         self.db.commit()
         self.statements.clear()
@@ -146,6 +160,7 @@ class LoanPerformanceTests(unittest.TestCase):
         self.assertTrue(self.db.get(models.Item, 5).available)
 
     def test_return_batches_updates_and_returns_saved_loan(self):
+        self.only_loan_one_holds_items()
         self.db.query(models.Item).update({"available": False})
         self.db.get(models.Loan, 1).item_ids = list(range(1, 21))
         self.db.commit()
@@ -168,7 +183,7 @@ class LoanPerformanceTests(unittest.TestCase):
         self.assertEqual(self.db.get(models.Loan, 1).status, "active")
 
     def test_photo_response_includes_replacement(self):
-        result = loans.upload_photo(1, "top", "return", UploadFile(filename="photo.jpg", file=io.BytesIO(b"\xff\xd8\xff\xe0photo")), self.db, self.user)
+        result = loans.upload_photo(1, "top", "return", UploadFile(filename="photo.jpg", file=io.BytesIO(jpeg_bytes())), self.db, self.user)
         self.assertEqual(len(result["loan"].photos), 1)
         self.assertEqual(result["loan"].photos[0].file_path, result["path"])
 
@@ -199,6 +214,8 @@ class LoanPerformanceTests(unittest.TestCase):
         self.assertFalse(self.db.get(models.Item, 4).available)
 
     def test_admin_toggle_preserves_item_availability(self):
+        self.only_loan_one_holds_items()
+        self.db.commit()
         result = loans.admin_toggle_return(1, self.db, self.user)
         self.assertEqual(result["status"], "returned")
         self.assertTrue(self.db.get(models.Item, 1).available)

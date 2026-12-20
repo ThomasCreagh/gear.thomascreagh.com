@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -24,8 +25,18 @@ import models
 import schemas
 from routers import admin, loans, items
 
-JPEG = b"\xff\xd8\xff\xe0rest-of-jpeg"
-PNG = b"\x89PNG\r\n\x1a\nrest-of-png"
+from PIL import Image
+from services.uploads import backfill_thumbnails, thumbnail_path
+
+
+def image_bytes(fmt, size=(1200, 800)):
+    out = io.BytesIO()
+    Image.new("RGB", size, "red").save(out, fmt)
+    return out.getvalue()
+
+
+JPEG = image_bytes("JPEG")
+PNG = image_bytes("PNG")
 
 
 def upload(data, filename="photo.jpg"):
@@ -52,7 +63,7 @@ class LoansAndItemsTests(unittest.TestCase):
 
     def create_loan(self, user, loan_type="standard"):
         return loans.create_loan(
-            schemas.LoanCreate(lockers=["top"], days=1, loan_type=loan_type, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing="trad")), self.db, user)
+            schemas.LoanCreate(lockers=["top"], days=1, loan_type=loan_type, trip=schemas.TripDetails(location="Dalkey", partners="Sam", climbing=["trad"])), self.db, user)
 
     # --- Locker codes ---
 
@@ -61,16 +72,27 @@ class LoansAndItemsTests(unittest.TestCase):
         self.assertEqual(loan.locker_codes, {"top": "1234"})
         self.assertEqual(loan.door_code, "door")
 
-    def test_manual_user_gets_no_codes_even_after_approval(self):
+    def test_manual_user_gets_codes_only_once_approved(self):
         for loan_type in ("standard", "twall"):
             loan = self.create_loan(self.manual, loan_type)
             self.assertEqual(loan.status, "pending_review")
             self.assertIsNone(loan.locker_codes)
             self.assertIsNone(loan.door_code)
-            loans.approve_loan(loan.id, self.db, self.auto)
+            with patch("services.notifications.send_loan_decision") as send:
+                loans.approve_loan(loan.id, self.db, self.auto)
             self.db.refresh(loan)
-            self.assertIsNone(loan.locker_codes)
-            self.assertIsNone(loan.door_code)
+            self.assertEqual(loan.locker_codes, {"top": "1234"})
+            self.assertEqual(loan.door_code, "door")
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[:2], ("manual@example.com", True))
+
+    def test_denied_request_emails_borrower_without_codes(self):
+        loan = self.create_loan(self.manual)
+        with patch("services.notifications.send_loan_decision") as send:
+            loans.deny_loan(loan.id, self.db, self.auto)
+        self.db.refresh(loan)
+        self.assertIsNone(loan.locker_codes)
+        self.assertEqual(send.call_args.args[:2], ("manual@example.com", False))
 
     # --- Trip details ---
 
@@ -81,20 +103,22 @@ class LoansAndItemsTests(unittest.TestCase):
 
     def test_outdoor_loan_needs_where_who_and_climbing(self):
         for trip in ({}, {"location": "Dalkey", "partners": "Sam"},
-                     {"location": "Dalkey", "partners": "  ", "climbing": "trad"}):
+                     {"location": "Dalkey", "partners": "  ", "climbing": ["trad"]},
+                     {"location": "Dalkey", "partners": "Sam", "climbing": []},
+                     {"location": "Dalkey", "partners": "Sam", "climbing": ["ice"]}):
             with self.subTest(trip=trip), self.assertRaises(HTTPException):
                 self.create_outdoor(**trip)
 
     def test_outdoor_trip_saved_and_shown_to_admin(self):
-        loan = self.create_outdoor(location=" Dalkey ", partners="Sam", climbing="trad")
-        self.assertEqual(loan.trip, {"location": "Dalkey", "partners": "Sam", "climbing": "trad", "notes": None})
+        loan = self.create_outdoor(location=" Dalkey ", partners="Sam", climbing=["trad", "sport", "trad"])
+        self.assertEqual(loan.trip, {"location": "Dalkey", "partners": "Sam", "climbing": ["trad", "sport"], "notes": None})
         listed = admin.list_loans(False, self.db, self.auto)
         self.assertEqual(listed[0]["trip"]["location"], "Dalkey")
 
     def test_twall_loan_ignores_trip(self):
         loan = loans.create_loan(
             schemas.LoanCreate(lockers=["top"], days=1, loan_type="twall",
-                               trip=schemas.TripDetails(location="x", partners="y", climbing="z")),
+                               trip=schemas.TripDetails(location="x", partners="y", climbing=["trad"])),
             self.db, self.auto)
         self.assertIsNone(loan.trip)
 
@@ -119,6 +143,35 @@ class LoansAndItemsTests(unittest.TestCase):
     def test_item_image_rejects_disguised_file(self):
         with self.assertRaises(HTTPException):
             items.upload_item_image(1, upload(b"<svg onload=alert(1)>", "gear.png"), self.db, self.auto)
+
+    def test_file_that_only_starts_like_an_image_rejected(self):
+        with self.assertRaises(HTTPException):
+            items.upload_item_image(1, upload(b"\x89PNG\r\n\x1a\n<script>alert(1)</script>"), self.db, self.auto)
+
+    def test_upload_keeps_full_image_and_adds_small_preview(self):
+        item = items.upload_item_image(1, upload(JPEG), self.db, self.auto)
+        full = os.path.join(_uploads.name, item.image_path)
+        with open(full, "rb") as saved:
+            self.assertEqual(saved.read(), JPEG)
+        with Image.open(thumbnail_path(_uploads.name, item.image_path)) as thumb:
+            self.assertEqual((thumb.format, max(thumb.size)), ("WEBP", 600))
+
+    def test_replaced_loan_photo_removes_old_preview(self):
+        loan = self.create_loan(self.auto)
+        first = loans.upload_photo(loan.id, "top", "return", upload(JPEG), self.db, self.auto)
+        old_thumb = thumbnail_path(_uploads.name, os.path.basename(first["path"]))
+        self.assertTrue(os.path.exists(old_thumb))
+        loans.upload_photo(loan.id, "top", "return", upload(PNG), self.db, self.auto)
+        self.assertFalse(os.path.exists(first["path"]))
+        self.assertFalse(os.path.exists(old_thumb))
+
+    def test_backfill_makes_missing_previews_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "old.png").write_bytes(PNG)
+            Path(folder, "notes.txt").write_text("not an image")
+            self.assertEqual(backfill_thumbnails(folder), 1)
+            self.assertTrue(os.path.exists(thumbnail_path(folder, "old.png")))
+            self.assertEqual(backfill_thumbnails(folder), 0)
 
     # --- Item edits ---
 
@@ -152,6 +205,55 @@ class LoansAndItemsTests(unittest.TestCase):
         items.update_item(1, schemas.ItemUpdate(status="active", available=True), self.db, self.auto)
         item = self.db.get(models.Item, 1)
         self.assertEqual((item.status, item.available), ("active", True))
+
+
+    # --- Availability follows active loans ---
+
+    def loan_holding(self, *item_ids):
+        loan = models.Loan(user_id=self.auto.id, item_ids=list(item_ids), lockers=["top"],
+                           status="active", loan_type="standard")
+        self.db.add(loan)
+        self.db.get(models.Item, 1).available = False
+        self.db.commit()
+        return loan
+
+    def available(self):
+        self.db.expire_all()
+        return self.db.get(models.Item, 1).available
+
+    def test_item_on_two_loans_stays_out_until_both_returned(self):
+        first, second = self.loan_holding(1), self.loan_holding(1)
+        loans.admin_toggle_return(first.id, self.db, self.auto)
+        self.assertFalse(self.available())
+        loans.admin_toggle_return(second.id, self.db, self.auto)
+        self.assertTrue(self.available())
+
+    def test_reopening_a_loan_keeps_items_out_after_the_other_is_returned(self):
+        old = self.loan_holding(1)
+        loans.admin_toggle_return(old.id, self.db, self.auto)
+        new = self.loan_holding(1)
+        loans.admin_toggle_return(old.id, self.db, self.auto)  # mark not returned
+        loans.admin_toggle_return(new.id, self.db, self.auto)
+        self.assertFalse(self.available())
+
+    def test_removing_item_from_one_loan_keeps_it_out_if_another_holds_it(self):
+        mine, _other = self.loan_holding(1), self.loan_holding(1)
+        loans.update_loan(mine.id, schemas.LoanUpdate(item_ids=[]), self.db, self.auto)
+        self.assertFalse(self.available())
+
+    def test_admin_cannot_mark_held_item_available(self):
+        self.loan_holding(1)
+        with self.assertRaises(HTTPException):
+            items.update_item(1, schemas.ItemUpdate(available=True), self.db, self.auto)
+        self.assertFalse(self.available())
+
+    def test_deleting_item_removes_it_from_groups(self):
+        self.db.add_all([models.Item(id=2, name="Nut"),
+                         models.GearGroup(id=1, name="Rack", item_ids=[1, 2], group_ids=[])])
+        self.db.commit()
+        items.delete_item(1, self.db, self.auto)
+        self.db.expire_all()
+        self.assertEqual(self.db.get(models.GearGroup, 1).item_ids, [2])
 
 
 if __name__ == "__main__":

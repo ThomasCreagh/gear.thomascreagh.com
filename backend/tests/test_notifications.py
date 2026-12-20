@@ -22,7 +22,7 @@ import schemas
 from routers import admin, loans
 from services import errors, notifications
 
-TRIP = schemas.TripDetails(location="Dalkey <b>Quarry</b>", partners="Sam", climbing="trad")
+TRIP = schemas.TripDetails(location="Dalkey <b>Quarry</b>", partners="Sam", climbing=["trad"])
 
 
 class NotificationTests(unittest.TestCase):

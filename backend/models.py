@@ -111,7 +111,7 @@ class Loan(Base):
     status = Column(String, default="active")
     # standard | twall
     loan_type = Column(String, default="standard")
-    # Outdoor loans only: {"location", "partners", "climbing", "notes"}
+    # Outdoor loans only: {"location", "partners", "climbing": [CLIMBING_TYPES], "notes"}
     trip = Column(JSON)
     created_at = Column(DateTime, default=utcnow)
     returned_at = Column(DateTime)

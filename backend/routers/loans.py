@@ -10,9 +10,10 @@ import models
 import schemas
 from auth import get_current_user, get_unlocked_user, get_admin_user
 from config import read_secret
-from services.notifications import notify_loan_request
-from services.inventory import latest_locker_codes, set_items_available
-from services.uploads import save_image
+from constants import CLIMBING_TYPES
+from services.notifications import notify_loan_decision, notify_loan_request
+from services.inventory import held_item_ids, latest_locker_codes, refresh_availability
+from services.uploads import delete_image, save_image
 
 router = APIRouter(prefix="/loans", tags=["loans"])
 
@@ -28,6 +29,15 @@ def save_photo(file: UploadFile) -> str:
 
 def get_locker_codes(db: Session, lockers: List[str]) -> dict:
     return {locker: row.code for locker, row in latest_locker_codes(db, lockers).items()}
+
+
+def loan_codes(db: Session, lockers: List[str]) -> tuple[dict | None, str | None]:
+    """Current codes for a loan's lockers, plus the T-wall door code."""
+    # Pads are taken from the open stash, so they never require a locker code.
+    code_lockers = [locker for locker in lockers if locker != "pad"]
+    codes = get_locker_codes(db, [*code_lockers, TWALL_DOOR_LOCKER])
+    locker_codes = {locker: codes[locker] for locker in lockers if locker in codes}
+    return locker_codes or None, codes.get(TWALL_DOOR_LOCKER)
 
 
 def expand_gear_group(group, db: Session, seen=None, groups_by_id=None):
@@ -82,13 +92,16 @@ def create_loan(
         trip = {
             "location": answers.location.strip(),
             "partners": answers.partners.strip(),
-            "climbing": answers.climbing.strip(),
+            "climbing": list(dict.fromkeys(answers.climbing)),
             "notes": (answers.notes or "").strip() or None,
         }
         if not (trip["location"] and trip["partners"] and trip["climbing"]):
             raise HTTPException(
                 status_code=400,
                 detail="Say where you're going, who with, and what climbing you're doing")
+        unknown = set(trip["climbing"]) - set(CLIMBING_TYPES)
+        if unknown:
+            raise HTTPException(status_code=400, detail=f"Unknown climbing type: {', '.join(sorted(unknown))}")
 
     now = utcnow()
     if loan_type == "twall":
@@ -103,15 +116,8 @@ def create_loan(
     due_date = start_date + timedelta(days=days)
     auto_approved = current_user.auto_approves(loan_type)
     initial_status = "active" if auto_approved else "pending_review"
-    # Only auto-approved loans get codes; manually approved loans are handed
-    # over by an admin, so approval never reveals them either.
-    # Pads are taken from the open stash, so they never require a locker code.
-    if auto_approved:
-        code_lockers = [locker for locker in loan.lockers if locker != "pad"]
-        codes = get_locker_codes(db, [*code_lockers, TWALL_DOOR_LOCKER])
-    else:
-        codes = {}
-    locker_codes = {locker: codes[locker] for locker in loan.lockers if locker in codes}
+    # Requests get their codes when an admin approves them.
+    locker_codes, door_code = loan_codes(db, loan.lockers) if auto_approved else (None, None)
 
     db_loan = models.Loan(
         user_id=current_user.id,
@@ -122,8 +128,8 @@ def create_loan(
         loan_type=loan_type,
         trip=trip,
         start_date=start_date,
-        locker_codes=locker_codes or None,
-        door_code=codes.get(TWALL_DOOR_LOCKER),
+        locker_codes=locker_codes,
+        door_code=door_code,
     )
     db.add(db_loan)
     db.add(models.AuditLog(
@@ -176,10 +182,15 @@ def update_loan(
             item = items_by_id.get(item_id)
             if not item or not item.available or item.status != "active":
                 raise HTTPException(status_code=400, detail=f"Item {item_id} not available")
-        for item_id, item in items_by_id.items():
-            item.available = item_id in removed_ids
 
         loan.item_ids = update.item_ids
+        held = set()
+        if removed_ids:
+            db.flush()
+            held = held_item_ids(db)
+        for item_id, item in items_by_id.items():
+            # A removed item stays out if another active loan also holds it.
+            item.available = item_id in removed_ids and item_id not in held
         changes.append(f"item_ids={update.item_ids}")
 
     db.add(models.AuditLog(
@@ -274,8 +285,7 @@ def upload_photo(
         models.LoanPhoto.photo_type == photo_type,
     ).first()
     if existing:
-        if os.path.exists(existing.file_path):
-            os.remove(existing.file_path)
+        delete_image(UPLOAD_DIR, os.path.basename(existing.file_path))
         db.delete(existing)
 
     db.add(models.LoanPhoto(
@@ -327,7 +337,7 @@ def return_loan(
     loan.status = "returned"
     loan.returned_at = utcnow()
 
-    set_items_available(db, loan.item_ids, True)
+    refresh_availability(db, loan.item_ids)
 
     db.add(models.AuditLog(
         user_id=current_user.id,
@@ -356,7 +366,9 @@ def my_loans(
 
 
 # ---------------------------------------------------------------------------
-# Admin: approve / deny. Approval makes a requested loan active immediately.
+# Admin: approve / deny. Approval makes a requested loan active immediately and
+# gives the borrower the codes for the lockers they chose. Either way the
+# borrower is emailed.
 # ---------------------------------------------------------------------------
 @router.post("/{loan_id}/approve")
 def approve_loan(
@@ -368,9 +380,11 @@ def approve_loan(
     if not loan or loan.status != "pending_review":
         raise HTTPException(status_code=404, detail="No pending review for this loan")
     loan.status = "active"
+    loan.locker_codes, loan.door_code = loan_codes(db, loan.lockers or [])
     db.add(models.AuditLog(user_id=admin.id,
            action="loan_approved", details=f"Loan {loan_id}"))
     db.commit()
+    notify_loan_decision(loan, approved=True)
     return {"message": "Loan approved"}
 
 
@@ -389,6 +403,7 @@ def deny_loan(
     db.add(models.AuditLog(user_id=admin.id,
            action="loan_denied", details=f"Loan {loan_id}"))
     db.commit()
+    notify_loan_decision(loan, approved=False)
     return {"message": "Loan denied"}
 
 
@@ -409,12 +424,12 @@ def admin_toggle_return(
         # Mark as not returned — reopen as active, items go back to unavailable
         loan.status = "active"
         loan.returned_at = None
-        set_items_available(db, loan.item_ids, False)
+        refresh_availability(db, loan.item_ids)
         action = "admin_marked_not_returned"
     elif loan.status == "active":
         loan.status = "returned"
         loan.returned_at = utcnow()
-        set_items_available(db, loan.item_ids, True)
+        refresh_availability(db, loan.item_ids)
         action = "admin_marked_returned"
     else:
         raise HTTPException(status_code=400, detail=f"Cannot toggle return from status '{loan.status}'")
@@ -435,7 +450,6 @@ def run_twall_autoclose(db: Session, triggered_by: int | None = None) -> list[in
         models.Loan.created_at <= cutoff,
     ).all()
 
-    set_items_available(db, [item_id for loan in loans for item_id in (loan.item_ids or [])], True)
     closed = []
     for loan in loans:
         loan.status = "returned"
@@ -446,6 +460,7 @@ def run_twall_autoclose(db: Session, triggered_by: int | None = None) -> list[in
             details=f"Loan {loan.id} auto-closed after 24h",
         ))
         closed.append(loan.id)
+    refresh_availability(db, [item_id for loan in loans for item_id in (loan.item_ids or [])])
 
     db.commit()
     return closed

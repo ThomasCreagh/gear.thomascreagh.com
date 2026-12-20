@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — Browse</title>
-  <link rel="stylesheet" href="static/style.css?v=3.0">
+  <link rel="stylesheet" href="static/style.css?v=3.1">
   <style>
     .category-section { margin-bottom:2rem; }
     .category-header {
@@ -57,9 +57,9 @@
   </div>
 </div>
 
-<script src="static/constants.js?v=3.0"></script>
-<script src="static/api.js?v=3.0"></script>
-<script src="static/nav.js?v=3.0"></script>
+<script src="static/constants.js?v=3.1"></script>
+<script src="static/api.js?v=3.1"></script>
+<script src="static/nav.js?v=3.1"></script>
 <script>
   requireAuth();
   let items = [];
@@ -122,7 +122,7 @@
             <div class="grid">
               ${catItems.map(item => `
                 <div class="item-card">
-                  ${item.image_path ? `<img class="gear-photo" src="/uploads/${item.image_path}" alt="${esc(item.name)}" loading="lazy" decoding="async" fetchpriority="low">` : ''}
+                  ${item.image_path ? `<a href="/uploads/${item.image_path}" target="_blank" rel="noopener" title="Open full size">${uploadImg(item.image_path, `class="gear-photo" alt="${esc(item.name)}" fetchpriority="low"`)}</a>` : ''}
                   <div style="display:flex;justify-content:space-between;align-items:center">
                     <h3>${esc(item.name)}</h3>
                     <span class="badge ${item.available ? 'badge-green' : 'badge-red'}">${item.available ? 'Available' : 'Out'}</span>
@@ -151,7 +151,7 @@
     const itemLabels = esc(groupItems.map(item => `${item.tag ? '#' + item.tag + ' ' : ''}${item.name}`).join(", "));
     return `
       <div class="item-card gear-group-card">
-        ${group.image_path ? `<img class="gear-photo" src="/uploads/${group.image_path}" alt="${esc(group.name)}" loading="lazy" decoding="async" fetchpriority="low">` : ''}
+        ${group.image_path ? `<a href="/uploads/${group.image_path}" target="_blank" rel="noopener" title="Open full size">${uploadImg(group.image_path, `class="gear-photo" alt="${esc(group.name)}" fetchpriority="low"`)}</a>` : ''}
         <div style="display:flex;justify-content:space-between;align-items:center">
           <h3>⛺ ${esc(group.name)}</h3>
           <span class="badge ${isAvailable ? 'badge-green' : 'badge-red'}">${isAvailable ? 'Available' : 'Partly out'}</span>
