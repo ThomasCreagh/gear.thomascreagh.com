@@ -1,7 +1,7 @@
 """Shared domain values used by the API and database models."""
 
 # Bump on every significant release; also update VERSION in frontend/static/constants.js.
-VERSION = "3.1"
+VERSION = "3.1.1"
 
 LOCKERS = ["outdoor", "top", "bottom", "pad"]
 LOCKER_LABELS = {
@@ -14,12 +14,12 @@ LOCKER_LABELS = {
 ITEM_STATUSES = ["active", "retired", "missing"]
 
 # Ticked on the outdoor loan form ("What climbing are you doing?").
-CLIMBING_TYPES = ["trad", "sport", "outdoor_top_rope", "indoor_top_rope", "bouldering"]
+CLIMBING_TYPES = ["trad", "sport", "outdoor_top_rope", "indoor", "bouldering"]
 CLIMBING_LABELS = {
     "trad": "Trad",
     "sport": "Sport",
     "outdoor_top_rope": "Outdoor top rope",
-    "indoor_top_rope": "Indoor top rope",
+    "indoor": "Indoor climbing",  # lead and top rope at a wall
     "bouldering": "Bouldering",
 }
 

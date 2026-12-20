@@ -94,6 +94,14 @@ class LoansAndItemsTests(unittest.TestCase):
         self.assertIsNone(loan.locker_codes)
         self.assertEqual(send.call_args.args[:2], ("manual@example.com", False))
 
+    def test_cancelled_request_sends_no_email(self):
+        loan = self.create_loan(self.manual)
+        with patch("services.notifications.send_loan_decision") as send:
+            loans.deny_loan(loan.id, self.db, self.auto, notify=False)
+        self.db.refresh(loan)
+        self.assertEqual(loan.status, "denied")
+        send.assert_not_called()
+
     # --- Trip details ---
 
     def create_outdoor(self, **trip):

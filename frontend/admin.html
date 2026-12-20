@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — Admin</title>
-  <link rel="stylesheet" href="static/style.css?v=3.1">
+  <link rel="stylesheet" href="static/style.css?v=3.1.1">
   <style>
     .toggle { display:inline-flex; align-items:center; gap:0.4rem; font-size:0.8rem; cursor:pointer; }
     .toggle input { width:auto; margin:0; cursor:pointer; }
@@ -35,7 +35,7 @@
     .modal input, .modal select { margin:0; }
     .modal-actions { display:flex; gap:0.5rem; margin-top:0.5rem; }
     .admin-search { margin:0 0 0.75rem; width:100%; }
-    .table-sort { border:0; background:none; padding:0; color:inherit; font:inherit; font-weight:700; cursor:pointer; }
+    .table-sort { border:0; background:none; padding:0; color:inherit; font:inherit; text-transform:inherit; letter-spacing:inherit; cursor:pointer; }
     .table-sort:hover { color:var(--accent); }
     .group-option {
       display:flex !important; align-items:center; gap:0.55rem;
@@ -149,6 +149,7 @@
       <button class="btn btn-primary" onclick="saveEdit()">Save</button>
       <button class="btn btn-secondary" onclick="closeEdit()">Cancel</button>
     </div>
+    <div class="modal-actions" id="edit-status-actions" style="border-top:1px solid var(--border);padding-top:0.75rem"></div>
   </div>
 </div>
 
@@ -289,7 +290,9 @@
       <input type="text" id="new-group-name" placeholder="e.g. Trad Rack">
       <label>Group photo <span style="font-size:0.75rem;color:var(--muted);font-weight:normal">(optional)</span></label>
       <input type="file" id="new-group-image" accept="image/jpeg,image/png,image/webp,image/gif" onclick="return choosePhotoSource(this)">
-      <label>Items in this group</label>
+      <label for="group-item-search">Items in this group <span id="group-item-count" style="font-weight:normal;color:var(--muted)"></span></label>
+      <input type="search" id="group-item-search" placeholder="Search by tag, name or description. Enter ticks a single match"
+             oninput="filterGroupItems()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); tickGroupSearchMatch(); }" style="margin-bottom:0.5rem">
       <div id="group-item-options" style="max-height:280px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius);padding:0.5rem"></div>
       <label style="display:block;margin-top:0.75rem">Sub-groups (optional)</label>
       <div id="group-group-options" style="max-height:180px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius);padding:0.5rem"></div>
@@ -366,9 +369,9 @@
   </div>
 </div>
 
-<script src="static/constants.js?v=3.1"></script>
-<script src="static/api.js?v=3.1"></script>
-<script src="static/nav.js?v=3.1"></script>
+<script src="static/constants.js?v=3.1.1"></script>
+<script src="static/api.js?v=3.1.1"></script>
+<script src="static/nav.js?v=3.1.1"></script>
 <script>
   let me = null, allUsers = [], allItems = [], allLoans = [], gearGroups = [];
   let editingId = null;
@@ -610,13 +613,9 @@
             <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none" onclick="event.stopPropagation()" onchange="handleItemImageUpload(${i.id}, this)">
           </label>
         </td>
-        <td>
+        <td style="white-space:nowrap">
           ${i.status === 'active' ? `<button class="btn btn-sm btn-secondary" onclick="toggleItem(${i.id}, ${!i.available})">${i.available ? 'Mark Out' : 'Mark In'}</button>` : ''}
           <button class="btn btn-sm btn-primary" onclick="openEdit(${i.id})">Edit</button>
-          ${i.status === 'active' ? `<button class="btn btn-sm btn-danger" onclick="setStatus(${i.id}, 'retired')">Retire</button>` : ''}
-          ${i.status === 'active' ? `<button class="btn btn-sm btn-secondary" onclick="setStatus(${i.id}, 'missing')">Missing</button>` : ''}
-          ${i.status !== 'active' ? `<button class="btn btn-sm btn-success" onclick="setStatus(${i.id}, 'active')">Restore</button>` : ''}
-          <button class="btn btn-sm btn-danger" onclick="deleteItem(${i.id})">Delete</button>
         </td>
       </tr>
     `).join("");
@@ -634,11 +633,14 @@
   function renderGroupItemOptions() {
     const options = document.getElementById("group-item-options");
     if (!options) return;
+    document.getElementById("group-item-search").value = "";
     options.innerHTML = allItems.filter(item => item.status === "active").map(item => `
-      <label class="group-option">
-        <input type="checkbox" name="group-item" value="${item.id}">
+      <label class="group-option" data-tag="${esc((item.tag || "").toLowerCase())}"
+             data-search="${esc([item.tag, item.name, item.description, CATEGORY_LABELS[item.category]].filter(Boolean).join(" ").toLowerCase())}">
+        <input type="checkbox" name="group-item" value="${item.id}" onchange="updateGroupItemCount()">
         ${item.tag ? `<span class="badge badge-gray">#${esc(item.tag)}</span> ` : ''}${esc(item.name)}${item.description ? ` — ${esc(item.description)}` : ''}
       </label>`).join("") || '<span style="color:var(--muted)">No active gear items yet.</span>';
+    updateGroupItemCount();
     const groupOptions = document.getElementById("group-group-options");
     if (groupOptions) {
       groupOptions.innerHTML = gearGroups
@@ -689,6 +691,37 @@
     restoreTableFilter("items-table", "items-search");
   }
 
+  // Filtering only hides options, so ticks survive a search; the count shows
+  // how many are ticked, including hidden ones.
+  function filterGroupItems() {
+    const query = document.getElementById("group-item-search").value.trim().toLowerCase();
+    document.querySelectorAll("#group-item-options .group-option").forEach(option => {
+      option.style.display = option.dataset.search.includes(query) ? "" : "none";
+    });
+  }
+
+  // Enter ticks the item whose tag is exactly what was typed, or the only match,
+  // then clears the box ready for the next tag.
+  function tickGroupSearchMatch() {
+    const search = document.getElementById("group-item-search");
+    const query = search.value.trim().toLowerCase().replace(/^#/, "");
+    if (!query) return;
+    const options = [...document.querySelectorAll("#group-item-options .group-option")];
+    const match = options.find(option => option.dataset.tag === query)
+      || (options.filter(option => option.style.display !== "none").length === 1
+          ? options.find(option => option.style.display !== "none") : null);
+    if (!match) return msg("Type a full tag, or narrow the search to one item.", true);
+    match.querySelector("input").checked = true;
+    search.value = "";
+    filterGroupItems();
+    updateGroupItemCount();
+  }
+
+  function updateGroupItemCount() {
+    const ticked = document.querySelectorAll('input[name="group-item"]:checked').length;
+    document.getElementById("group-item-count").textContent = ticked ? `(${ticked} ticked)` : "";
+  }
+
   async function saveGearGroup() {
     const name = document.getElementById("new-group-name").value.trim();
     const item_ids = [...document.querySelectorAll('input[name="group-item"]:checked')].map(input => Number(input.value));
@@ -718,6 +751,7 @@
     document.querySelectorAll('input[name="group-item"]').forEach(input => {
       input.checked = group.item_ids.includes(Number(input.value));
     });
+    updateGroupItemCount();
     document.querySelectorAll('input[name="group-group"]').forEach(input => {
       input.checked = (group.group_ids || []).includes(Number(input.value));
     });
@@ -773,6 +807,12 @@
     document.getElementById("edit-locker").value = i.locker || '';
     document.getElementById("edit-mfg").value = i.manufactured_date || '';
     document.getElementById("edit-condition").value = i.condition_notes || '';
+    // Occasional actions live here rather than on every table row.
+    document.getElementById("edit-status-actions").innerHTML = (i.status === 'active'
+      ? `<button class="btn btn-sm btn-secondary" onclick="setStatus(${id}, 'retired')">Retire</button>
+         <button class="btn btn-sm btn-secondary" onclick="setStatus(${id}, 'missing')">Mark missing</button>`
+      : `<button class="btn btn-sm btn-success" onclick="setStatus(${id}, 'active')">Restore</button>`)
+      + `<button class="btn btn-sm btn-danger" style="margin-left:auto" onclick="deleteItem(${id})">Delete</button>`;
     document.getElementById("edit-modal").classList.add("open");
   }
 
@@ -865,14 +905,16 @@
     const payload = { status: newStatus, available: newStatus === 'active' };
     try {
       await apiFetch(`/items/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+      closeEdit();
       await loadItems();
     } catch (e) { msg(e.message, true); }
   }
 
   async function deleteItem(id) {
-    if (!confirm("Permanently delete this item?")) return;
+    if (!confirm("Permanently delete this item? It is also removed from any gear groups.")) return;
     try {
       await apiFetch(`/items/${id}`, { method: "DELETE" });
+      closeEdit();
       await loadItems();
     } catch (e) { msg(e.message, true); }
   }
@@ -914,7 +956,8 @@
             <button class="btn btn-sm btn-secondary" onclick="toggleExpand(${loan.id})">▼</button>
             ${loan.status === 'pending_review' ? `
               <button class="btn btn-sm btn-success" onclick="approveLoan(${loan.id})">Approve</button>
-              <button class="btn btn-sm btn-danger" onclick="denyLoan(${loan.id})">Deny</button>
+              <button class="btn btn-sm btn-danger" onclick="denyLoan(${loan.id})" title="Deny and email the borrower">Deny</button>
+              <button class="btn btn-sm btn-secondary" onclick="denyLoan(${loan.id}, false)" title="Deny without emailing the borrower">Cancel</button>
             ` : ''}
             ${loan.status === 'active' ? `
               <button class="btn btn-sm btn-secondary" onclick="adminToggleReturn(${loan.id})">Mark Returned</button>
@@ -963,9 +1006,14 @@
     try { await apiFetch(`/loans/${id}/approve`, { method: "POST" }); msg("✓ Loan approved."); await loadLoans(); }
     catch (e) { msg(e.message, true); }
   }
-  async function denyLoan(id) {
-    if (!confirm("Deny this borrow request?")) return;
-    try { await apiFetch(`/loans/${id}/deny`, { method: "POST" }); msg("Loan denied."); await loadLoans(); }
+  // notify=false is "Cancel": the request is denied but the borrower isn't emailed.
+  async function denyLoan(id, notify = true) {
+    if (!confirm(notify ? "Deny this request? The borrower is emailed." : "Cancel this request? The borrower is not emailed.")) return;
+    try {
+      await apiFetch(`/loans/${id}/deny?notify=${notify}`, { method: "POST" });
+      msg(notify ? "Loan denied. The borrower has been emailed." : "Request cancelled. No email sent.");
+      await loadLoans();
+    }
     catch (e) { msg(e.message, true); }
   }
   async function adminToggleReturn(id) {

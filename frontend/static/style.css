@@ -156,6 +156,7 @@ legend { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.4rem; padding: 0
 
 /* ── Tables ── */
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.card:has(> table) { overflow-x: auto; }
 th { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 td { padding: 0.7rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
 tr:last-child td { border-bottom: none; }

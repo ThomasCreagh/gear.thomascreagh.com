@@ -393,6 +393,7 @@ def deny_loan(
     loan_id: int,
     db: Session = Depends(get_db),
     admin: models.User = Depends(get_admin_user),
+    notify: bool = True,  # ?notify=false cancels a request without emailing the borrower
 ):
     # Only requests can be denied: an active loan may already have gear logged
     # against it, which denying would leave marked as unavailable.
@@ -401,10 +402,11 @@ def deny_loan(
         raise HTTPException(status_code=404, detail="No pending request for this loan")
     loan.status = "denied"
     db.add(models.AuditLog(user_id=admin.id,
-           action="loan_denied", details=f"Loan {loan_id}"))
+           action="loan_denied" if notify else "loan_cancelled", details=f"Loan {loan_id}"))
     db.commit()
-    notify_loan_decision(loan, approved=False)
-    return {"message": "Loan denied"}
+    if notify:
+        notify_loan_decision(loan, approved=False)
+    return {"message": "Loan denied" if notify else "Request cancelled"}
 
 
 # ---------------------------------------------------------------------------

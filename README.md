@@ -2,7 +2,7 @@
 
 A web-based gear borrowing and return system for [gear.thomascreagh.com](https://gear.thomascreagh.com). Members browse the gear, start loans for Trinity Wall or outdoor trips, log what they take, and return it to physical lockers with a photo. Admins manage accounts, approve loans and look after the catalogue.
 
-**Version 3.1.** The version is shown in the nav. Bump it on every significant release in three places: `VERSION` in `backend/constants.py`, `VERSION` in `frontend/static/constants.js`, and the `?v=` on script and stylesheet links (so browsers fetch the new files).
+**Version 3.1.1.** The version is shown in the nav. Bump it on every significant release in three places: `VERSION` in `backend/constants.py`, `VERSION` in `frontend/static/constants.js`, and the `?v=` on script and stylesheet links (so browsers fetch the new files).
 
 ---
 
@@ -90,7 +90,8 @@ Only developers can grant or remove the Developer level, and nobody can change t
 2. **Trinity Wall**: one tap; closes itself after 24 hours if not returned
 3. **Outdoor**: choose lockers, first and last day (both included, max 14 days) and answer the trip questions
 4. Loans that start automatically show the codes; others email opted-in admins with the details and wait for approval.
-   Approving gives the borrower the codes; approving or denying emails the borrower
+   Approving gives the borrower the codes; approving or denying emails the borrower.
+   **Cancel** denies a request without emailing them
 5. The member logs each item taken by tag, name or gear group
 
 ### Returning
@@ -118,7 +119,7 @@ A loan is due at the end of its last booked day. Each morning at 9:00, admins wh
 | POST | `/loans/{id}/photos` | member | Upload a return photo |
 | POST | `/loans/{id}/return` | member | Return a loan |
 | GET | `/loans/my` | member | Own loans |
-| POST | `/loans/{id}/approve`, `/deny` | admin | Decide a request |
+| POST | `/loans/{id}/approve`, `/deny` | admin | Decide a request (`/deny?notify=false` skips the email) |
 | POST | `/loans/{id}/admin-toggle-return` | admin | Mark returned / not returned |
 | GET, POST | `/admin/users` | admin | List / create accounts |
 | PUT | `/admin/users/{id}`, `/role` | admin | Edit details / level |
