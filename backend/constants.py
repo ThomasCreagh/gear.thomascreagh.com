@@ -1,7 +1,7 @@
 """Shared domain values used by the API and database models."""
 
 # Bump on every significant release; also update VERSION in frontend/static/constants.js.
-VERSION = "3.1.4"
+VERSION = "3.1.5"
 
 LOCKERS = ["outdoor", "top", "bottom", "pad"]
 LOCKER_LABELS = {
@@ -21,6 +21,7 @@ CLIMBING_LABELS = {
     "outdoor_top_rope": "Outdoor top rope",
     "indoor": "Indoor climbing",  # lead and top rope at a wall
     "bouldering": "Bouldering",
+    "indoor_top_rope": "Indoor climbing",  # v3.1 name; label only, not in CLIMBING_TYPES
 }
 
 # Account levels, lowest to highest. Admins and developers also get every

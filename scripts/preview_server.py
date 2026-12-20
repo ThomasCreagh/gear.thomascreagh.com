@@ -40,7 +40,8 @@ for i, (name, description, locker, category, available, status, made) in enumera
     ("Rope", "60m Mammut 9.5 dry, rope protector included", "bottom", "rope_protector", True, "active", "2020"),
     ("Belay device", "Petzl GriGri", "outdoor", "belay_device", True, "active", "2022"),
 ], start=1):
-    ITEMS.append({"id": i, "name": name, "description": description, "image_path": None, "tag": f"{i:03d}",
+    ITEMS.append({"id": i, "name": name, "description": description,
+                  "image_path": "sample.svg" if i in (2, 6) else None, "tag": f"{i:03d}",
                   "locker": locker, "category": category, "available": available, "status": status,
                   "manufactured_date": made, "condition_notes": None, "borrowed_by_email": None})
 
@@ -78,6 +79,11 @@ CODES = {locker: {"code": code, "updated_at": iso(now)}
 AUDIT = [{"id": 1, "user_id": 1, "action": "loan_created",
           "details": "type=outside, lockers=['top'], status=active", "timestamp": iso(now)}]
 
+# Stand-in photo for items 2 and 6. There is no thumbs/ copy, so pages also
+# exercise the fallback to the full image used for photos from before v3.1.
+SAMPLE_PHOTO = b"""<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300">
+<rect width="400" height="300" fill="#94a3b8"/><circle cx="200" cy="150" r="80" fill="#e11d48"/></svg>"""
+
 ROUTES = {
     "/health": {"status": "ok", "version": "preview"},
     "/auth/me": ME,
@@ -109,6 +115,11 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path in ROUTES:
             return self.send_json(ROUTES[path])
+        if path == "/uploads/sample.svg":
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.end_headers()
+            return self.wfile.write(SAMPLE_PHOTO)
         return super().do_GET()
 
     def do_POST(self):

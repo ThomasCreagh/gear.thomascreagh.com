@@ -2,7 +2,7 @@
 
 // Shown in the nav. Bump on every significant release, together with VERSION
 // in backend/constants.py and the ?v= on script and stylesheet links.
-const VERSION = "3.1.4";
+const VERSION = "3.1.5";
 const LOCKER_LABELS = {
   outdoor: "Outdoor Locker",
   top: "Top Locker",
@@ -24,6 +24,8 @@ const CLIMBING_LABELS = {
   indoor: "Indoor climbing",
   bouldering: "Bouldering",
 };
+// Names no longer offered on the form, kept so older loans still read well.
+const OLD_CLIMBING_LABELS = { indoor_top_rope: "Indoor climbing" };
 
 const ROLE_LABELS = {
   manual: "Manual approval",

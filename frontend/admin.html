@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — Admin</title>
-  <link rel="stylesheet" href="static/style.css?v=3.1.4">
+  <link rel="stylesheet" href="static/style.css?v=3.1.5">
   <style>
     .toggle { display:inline-flex; align-items:center; gap:0.4rem; font-size:0.8rem; cursor:pointer; }
     .toggle input { width:auto; margin:0; cursor:pointer; }
@@ -78,23 +78,26 @@
       /* Action buttons row — horizontal scroll */
       .card td:last-child { display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.25rem; }
 
-      /* Gear items: a compact three-column row instead of a tall card.
-         Category, age and photo are in the Edit popup. */
+      /* Gear items: a compact two-line row instead of a tall card, with the
+         photo on the left. Category and age are in the Edit popup. */
       #items-table tr {
-        display:grid; grid-template-columns:auto 1fr auto; align-items:center;
-        grid-template-areas:"tag name status" "locker actions actions";
+        display:grid; grid-template-columns:auto 1fr auto; align-items:start;
+        grid-template-areas:"photo name status" "tag name status" "locker actions actions";
         column-gap:0.6rem; row-gap:0.4rem; padding:0.6rem 0.75rem;
       }
+      #items-table td[data-label="Photo"] { grid-area:photo; }
+      #items-table .no-photo { display:none; }
       #items-table td::before { content:none; }
       #items-table td[data-label="Tag"] { grid-area:tag; }
       #items-table td[data-label="Name"] { grid-area:name; }
-      #items-table td[data-label="Status"] { grid-area:status; align-self:start; }
-      #items-table td[data-label="Locker"] { grid-area:locker; }
-      #items-table td:last-child { grid-area:actions; justify-self:end; margin-top:0; flex-wrap:nowrap; }
-      #items-table td[data-label="Category"], #items-table td[data-label="Age"], #items-table td[data-label="Photo"] { display:none; }
+      #items-table td[data-label="Status"] { grid-area:status; }
+      #items-table td[data-label="Locker"] { grid-area:locker; align-self:center; }
+      #items-table td:last-child { grid-area:actions; justify-self:end; align-self:center; margin-top:0; flex-wrap:nowrap; }
+      #items-table td[data-label="Category"], #items-table td[data-label="Age"] { display:none; }
 
       /* Expandable rows */
-      .expandable.open { display:block; }
+      .card tr.expandable { display:none; }  /* the rows-as-cards rule above would otherwise show every detail row */
+      .card tr.expandable.open { display:block; }
       .expandable td { padding:0.75rem; }
 
       /* Loans table header row */
@@ -392,9 +395,9 @@
   </div>
 </div>
 
-<script src="static/constants.js?v=3.1.4"></script>
-<script src="static/api.js?v=3.1.4"></script>
-<script src="static/nav.js?v=3.1.4"></script>
+<script src="static/constants.js?v=3.1.5"></script>
+<script src="static/api.js?v=3.1.5"></script>
+<script src="static/nav.js?v=3.1.5"></script>
 <script>
   let me = null, allUsers = [], allItems = [], allLoans = [], gearGroups = [];
   let editingId = null;
@@ -630,7 +633,7 @@
           i.available ? '<span class="badge badge-green">Available</span>' : '<span class="badge badge-red">Out</span>'
         }</td>
         <td data-label="Photo">
-          ${i.image_path ? uploadImg(i.image_path, `alt="${esc(i.name)}" class="list-thumb" title="Open full size" onclick="openLightbox('/uploads/${i.image_path}')"`) : '—'}
+          ${i.image_path ? uploadImg(i.image_path, `alt="${esc(i.name)}" class="list-thumb" title="Open full size" onclick="openLightbox('/uploads/${i.image_path}')"`) : '<span class="no-photo">—</span>'}
         </td>
         <td class="fit">
           ${i.status === 'active' ? `<button class="btn btn-sm btn-secondary" onclick="toggleItem(${i.id}, ${!i.available})">${i.available ? 'Mark Out' : 'Mark In'}</button>` : ''}
@@ -967,7 +970,8 @@
           <td data-label="Status">${statusBadge}</td>
           <td data-label="Return photos" style="font-size:0.8rem">${isTwall ? '—' : `📷 ${returnCount}/${totalLockers}`}</td>
           <td>
-            <button class="btn btn-sm btn-secondary" onclick="toggleExpand(${loan.id})">▼</button>
+            <button class="btn btn-sm btn-secondary" onclick="toggleExpand(${loan.id}, this)" title="Show or hide details"
+              aria-expanded="${loan.status === 'pending_review'}">${loan.status === 'pending_review' ? '▲' : '▼'}</button>
             ${loan.status === 'pending_review' ? `
               <button class="btn btn-sm btn-success" onclick="approveLoan(${loan.id})">Approve</button>
               <button class="btn btn-sm btn-danger" onclick="denyLoan(${loan.id})" title="Deny and email the borrower">Deny</button>
@@ -987,7 +991,7 @@
               ${loan.trip ? `<dl class="trip-details">
                 <dt>Where</dt><dd>${esc(loan.trip.location)}</dd>
                 <dt>Who with</dt><dd>${esc(loan.trip.partners)}</dd>
-                <dt>Climbing</dt><dd>${(loan.trip.climbing || []).map(c => CLIMBING_LABELS[c] || esc(c)).join(", ")}</dd>
+                <dt>Climbing</dt><dd>${(loan.trip.climbing || []).map(c => CLIMBING_LABELS[c] || OLD_CLIMBING_LABELS[c] || esc(c)).join(", ")}</dd>
                 ${loan.trip.notes ? `<dt>Notes</dt><dd>${esc(loan.trip.notes)}</dd>` : ''}
               </dl>` : ''}
               ${isTwall
@@ -1011,9 +1015,10 @@
     restoreTableFilter("loans-table", "loans-search");
   }
 
-  function toggleExpand(id) {
-    const row = document.getElementById(`expand-${id}`);
-    row.classList.toggle("open");
+  function toggleExpand(id, button) {
+    const open = document.getElementById(`expand-${id}`).classList.toggle("open");
+    button.textContent = open ? "▲" : "▼";
+    button.setAttribute("aria-expanded", open);
   }
 
   async function approveLoan(id) {
