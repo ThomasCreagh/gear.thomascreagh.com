@@ -67,6 +67,11 @@ class LoansAndItemsTests(unittest.TestCase):
 
     # --- Locker codes ---
 
+    def test_audit_entry_names_the_new_loan(self):
+        loan = self.create_loan(self.auto)
+        entry = self.db.query(models.AuditLog).filter_by(action="loan_created").one()
+        self.assertTrue(entry.details.startswith(f"Loan {loan.id}: "))
+
     def test_auto_approved_user_gets_codes(self):
         loan = self.create_loan(self.auto)
         self.assertEqual(loan.locker_codes, {"top": "1234"})

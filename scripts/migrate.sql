@@ -69,3 +69,14 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_overdue BOOLEAN NOT NULL DEFAU
 
 -- v3.0: trip details asked for on outdoor loans.
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS trip JSONB;
+
+-- v3.2: admin notes. The app creates this table at startup and fills it with
+-- the gear-officer tips only if the table is new, so run this only when you
+-- won't start the app against the same database (the tips would be skipped).
+CREATE TABLE IF NOT EXISTS notes (
+    id SERIAL PRIMARY KEY,
+    title VARCHAR NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMP,
+    updated_by INTEGER REFERENCES users(id)
+);

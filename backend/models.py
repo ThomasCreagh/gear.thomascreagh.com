@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, Text
 from sqlalchemy.orm import relationship
 from clock import utcnow
 from database import Base
@@ -155,3 +155,16 @@ class LockerCode(Base):
     code = Column(String, nullable=False)
     updated_at = Column(DateTime, default=utcnow)
     updated_by = Column(Integer, ForeignKey("users.id"))
+
+
+class Note(Base):
+    """Admin notes, such as advice handed down between gear officers."""
+    __tablename__ = "notes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    body = Column(Text, nullable=False, default="")
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    updated_by = Column(Integer, ForeignKey("users.id"))
+
+    editor = relationship("User")

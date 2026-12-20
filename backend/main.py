@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from starlette.concurrency import run_in_threadpool
 
 # Load .env before importing modules that read settings at import time
@@ -24,6 +24,7 @@ from database import engine, SessionLocal
 from middleware import PerformanceMiddleware
 from routers import users, items, loans, admin
 from services.errors import report_error
+from services.notes import add_starting_notes
 from services.notifications import send_overdue_reminders
 from services.uploads import backfill_thumbnails
 
@@ -35,7 +36,13 @@ UPLOAD_DIR = read_secret("UPLOAD_DIR", "uploads")
 if auth.SECRET_KEY in ("", "changeme"):
     raise RuntimeError("Set SECRET_KEY (or SECRET_KEY_PATH) before starting the server")
 
+# The Notes tab starts with tips from past gear officers. They're added only
+# when the notes table is new, so notes admins delete are never put back.
+notes_table_is_new = not inspect(engine).has_table("notes")
 models.Base.metadata.create_all(bind=engine)
+if notes_table_is_new:
+    with SessionLocal() as db:
+        add_starting_notes(db)
 
 # ``create_all`` does not alter tables that already exist. Keep additive,
 # backwards-compatible fields in sync for installations that upgrade without

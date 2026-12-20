@@ -132,10 +132,11 @@ def create_loan(
         door_code=door_code,
     )
     db.add(db_loan)
+    db.flush()  # assigns the loan's id, so the audit entry can name it
     db.add(models.AuditLog(
         user_id=current_user.id,
         action="loan_created",
-        details=f"type={'trinity_wall' if loan_type == 'twall' else 'outside'}, lockers={loan.lockers}, start={start_date.isoformat()}, days={days}, status={initial_status}",
+        details=f"Loan {db_loan.id}: type={'trinity_wall' if loan_type == 'twall' else 'outside'}, lockers={loan.lockers}, start={start_date.isoformat()}, days={days}, status={initial_status}",
     ))
     db.commit()
     db.refresh(db_loan)

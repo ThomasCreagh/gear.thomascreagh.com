@@ -183,3 +183,16 @@ class LoanOut(BaseModel):
 class LockerCodeUpdate(BaseModel):
     locker: str
     code: str
+
+
+class NoteIn(BaseModel):
+    title: str
+    body: str = ""
+
+
+class NoteOut(BaseModel):
+    id: int
+    title: str
+    body: str
+    updated_at: Optional[datetime] = None
+    updated_by_name: Optional[str] = None   # name or email of whoever last saved it

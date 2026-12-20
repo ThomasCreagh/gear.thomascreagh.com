@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — Admin</title>
-  <link rel="stylesheet" href="static/style.css?v=3.1.5">
+  <link rel="stylesheet" href="static/style.css?v=3.2">
   <style>
     .toggle { display:inline-flex; align-items:center; gap:0.4rem; font-size:0.8rem; cursor:pointer; }
     .toggle input { width:auto; margin:0; cursor:pointer; }
@@ -41,6 +41,10 @@
     th.fit { width:1%; white-space:nowrap; }
     td.fit { white-space:nowrap; }
     .item-groups { font-size:0.75rem; color:var(--muted); margin-top:0.2rem; }
+    .note-head { display:flex; justify-content:space-between; align-items:flex-start; gap:0.75rem; }
+    .note-head h3 { margin:0; font-size:1rem; }
+    .note-body { white-space:pre-wrap; font-size:0.9rem; margin:0.5rem 0; }  /* keep the line breaks typed in */
+    .note-meta { font-size:0.75rem; color:var(--muted); margin:0; }
     #tab-items th, #tab-items td { padding-left:0.5rem; padding-right:0.5rem; }
     .table-sort { border:0; background:none; padding:0; color:inherit; font:inherit; text-transform:inherit; letter-spacing:inherit; cursor:pointer; }
     .table-sort:hover { color:var(--accent); }
@@ -131,6 +135,21 @@
 </div>
 
 <!-- Edit Modal -->
+<div class="modal-bg" id="note-modal" onclick="if(event.target===this)closeNote()">
+  <div class="modal" style="width:640px">
+    <h2 id="note-modal-title">New note</h2>
+    <label for="note-title">Title</label>
+    <input type="text" id="note-title">
+    <label for="note-body">Note</label>
+    <textarea id="note-body" rows="12"></textarea>
+    <div class="modal-actions">
+      <button class="btn btn-primary" onclick="saveNote()">Save</button>
+      <button class="btn btn-secondary" onclick="closeNote()">Cancel</button>
+      <button class="btn btn-danger" id="note-delete" style="margin-left:auto" onclick="deleteNote()">Delete</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-bg" id="edit-modal" onclick="if(event.target===this)closeEdit()">
   <div class="modal">
     <h2>Edit Item</h2>
@@ -188,6 +207,7 @@
     <button class="tab" onclick="showTab('groups', this)">Gear Groups</button>
     <button class="tab" onclick="showTab('loans', this)">Loans <span id="pending-count" class="badge badge-yellow" style="display:none"></span></button>
     <button class="tab" onclick="showTab('locker', this)">Locker Codes</button>
+    <button class="tab" onclick="showTab('notes', this)">Notes</button>
     <button class="tab" onclick="showTab('notifications', this)">Notifications</button>
     <button class="tab" id="audit-tab" style="display:none" onclick="showTab('audit', this)">Audit Log</button>
   </div>
@@ -372,6 +392,16 @@
     </div>
   </div>
 
+  <div class="section" id="tab-notes">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem">
+      <h1>Notes</h1>
+      <button type="button" class="btn btn-primary" onclick="openNote()">+ New Note</button>
+    </div>
+    <p style="color:var(--muted);font-size:0.9rem">Shared by all admins: advice for the next gear officer, maintenance tips, crag beta.</p>
+    <input class="admin-search" id="notes-search" type="search" placeholder="Search notes…" aria-label="Search notes" oninput="filterNotes()">
+    <div id="notes-list"></div>
+  </div>
+
   <div class="section" id="tab-notifications">
     <h1>Notifications</h1>
     <p style="color:var(--muted);font-size:0.9rem">Choose which emails you get at your account's address. Each admin chooses for themselves.</p>
@@ -395,9 +425,9 @@
   </div>
 </div>
 
-<script src="static/constants.js?v=3.1.5"></script>
-<script src="static/api.js?v=3.1.5"></script>
-<script src="static/nav.js?v=3.1.5"></script>
+<script src="static/constants.js?v=3.2"></script>
+<script src="static/api.js?v=3.2"></script>
+<script src="static/nav.js?v=3.2"></script>
 <script>
   let me = null, allUsers = [], allItems = [], allLoans = [], gearGroups = [];
   let editingId = null;
@@ -414,6 +444,7 @@
     await Promise.all([loadUsers(), loadItems(), loadLoans()]);
     await loadGearGroups();
     await loadLockerCodes();
+    await loadNotes();
     // The audit log is for developers only.
     if (me.role === "developer") {
       document.getElementById("audit-tab").style.display = "";
@@ -1080,6 +1111,71 @@
       document.getElementById("new-code").value = "";
       msg(`✓ ${(locker === "twall_door" ? "Trinity Wall Door" : LOCKER_LABELS[locker])} code updated.`);
       await loadLockerCodes();
+    } catch (e) { msg(e.message, true); }
+  }
+
+  // --- NOTES ---
+  let allNotes = [];
+  let editingNoteId = null;
+
+  async function loadNotes() {
+    allNotes = await apiFetch("/admin/notes");
+    document.getElementById("notes-list").innerHTML = allNotes.map(note => `
+      <div class="card note" data-search="${esc(`${note.title} ${note.body}`.toLowerCase())}">
+        <div class="note-head">
+          <h3>${esc(note.title)}</h3>
+          <button class="btn btn-sm btn-secondary" onclick="openNote(${note.id})">Edit</button>
+        </div>
+        <p class="note-body">${esc(note.body)}</p>
+        <p class="note-meta">Updated ${note.updated_at ? parseUtc(note.updated_at).toLocaleDateString() : "—"}${note.updated_by_name ? ` by ${esc(note.updated_by_name)}` : ""}</p>
+      </div>`).join("") || '<p style="color:var(--muted)">No notes yet.</p>';
+    filterNotes();
+  }
+
+  function filterNotes() {
+    const query = document.getElementById("notes-search").value.trim().toLowerCase();
+    document.querySelectorAll("#notes-list .note").forEach(card => {
+      card.style.display = card.dataset.search.includes(query) ? "" : "none";
+    });
+  }
+
+  function openNote(id = null) {
+    const note = allNotes.find(n => n.id === id);
+    editingNoteId = note ? note.id : null;
+    document.getElementById("note-modal-title").textContent = note ? "Edit note" : "New note";
+    document.getElementById("note-title").value = note ? note.title : "";
+    document.getElementById("note-body").value = note ? note.body : "";
+    document.getElementById("note-delete").style.display = note ? "" : "none";
+    document.getElementById("note-modal").classList.add("open");
+    document.getElementById("note-title").focus();
+  }
+
+  function closeNote() {
+    editingNoteId = null;
+    document.getElementById("note-modal").classList.remove("open");
+  }
+
+  async function saveNote() {
+    const title = document.getElementById("note-title").value.trim();
+    const body = document.getElementById("note-body").value;
+    if (!title) return msg("A note needs a title.", true);
+    try {
+      const path = editingNoteId ? `/admin/notes/${editingNoteId}` : "/admin/notes";
+      await apiFetch(path, { method: editingNoteId ? "PUT" : "POST", body: JSON.stringify({ title, body }) });
+      msg(editingNoteId ? "✓ Note saved." : "✓ Note added.");
+      closeNote();
+      await loadNotes();
+    } catch (e) { msg(e.message, true); }
+  }
+
+  async function deleteNote() {
+    const note = allNotes.find(n => n.id === editingNoteId);
+    if (!note || !confirm(`Delete the note "${note.title}"? This can't be undone.`)) return;
+    try {
+      await apiFetch(`/admin/notes/${note.id}`, { method: "DELETE" });
+      msg("Note deleted.");
+      closeNote();
+      await loadNotes();
     } catch (e) { msg(e.message, true); }
   }
 

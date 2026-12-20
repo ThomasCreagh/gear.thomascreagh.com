@@ -2,7 +2,7 @@
 
 A web-based gear borrowing and return system for [gear.thomascreagh.com](https://gear.thomascreagh.com). Members browse the gear, start loans for Trinity Wall or outdoor trips, log what they take, and return it to physical lockers with a photo. Admins manage accounts, approve loans and look after the catalogue.
 
-**Version 3.1.5.** The version is shown in the nav. Bump it on every significant release in three places: `VERSION` in `backend/constants.py`, `VERSION` in `frontend/static/constants.js`, and the `?v=` on script and stylesheet links (so browsers fetch the new files).
+**Version 3.2.** The version is shown in the nav. Bump it on every significant release in three places: `VERSION` in `backend/constants.py`, `VERSION` in `frontend/static/constants.js`, and the `?v=` on script and stylesheet links (so browsers fetch the new files).
 
 ---
 
@@ -15,6 +15,7 @@ A web-based gear borrowing and return system for [gear.thomascreagh.com](https:/
 - Photos get a small preview on upload for fast lists; click one to see it full size
 - Email to admins when a loan needs approval, and a daily overdue summary (each admin chooses)
 - Random passwords by email; self-service reset by emailed link (rate limited)
+- Notes tab for admins: shared tips, starting with advice from past gear officers
 - Audit log of every action (developers only)
 - Unexpected server errors are logged and emailed to developers
 
@@ -128,6 +129,7 @@ A loan is due at the end of its last booked day. Each morning at 9:00, admins wh
 | GET | `/admin/loans` | admin | All loans with trip answers and photos |
 | GET, POST | `/admin/locker-code` | admin | Locker codes |
 | POST | `/admin/check-overdue` | admin | Email the overdue summary now |
+| GET, POST, PUT, DELETE | `/admin/notes` | admin | Shared admin notes |
 | GET | `/admin/audit-log` | developer | Recent actions |
 
 ---

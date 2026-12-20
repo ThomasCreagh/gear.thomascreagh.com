@@ -2,10 +2,12 @@
 
     python3 scripts/preview_server.py [port]
 
-Standard library only. Every page loads as a developer account; actions that
-change data answer with an error, since nothing is stored. The backend tests
-cover behaviour; this is for looking at layout.
+Standard library only. Every page loads as a developer account. Notes can be
+added, edited and deleted (kept in memory until the server stops); other
+actions that change data answer with an error. The backend tests cover
+behaviour; this is for looking at layout.
 """
+import ast
 import json
 import sys
 from datetime import datetime, timedelta
@@ -84,6 +86,14 @@ AUDIT = [{"id": 1, "user_id": 1, "action": "loan_created",
 SAMPLE_PHOTO = b"""<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300">
 <rect width="400" height="300" fill="#94a3b8"/><circle cx="200" cy="150" r="80" fill="#e11d48"/></svg>"""
 
+# The real starting notes, read from the backend source without importing it
+# (that would need SQLAlchemy).
+_notes_source = (Path(__file__).resolve().parents[1] / "backend" / "services" / "notes.py").read_text()
+_starting = next(node.value for node in ast.parse(_notes_source).body
+                 if isinstance(node, ast.Assign) and node.targets[0].id == "STARTING_NOTES")
+NOTES = [{"id": i, "title": title, "body": body, "updated_at": iso(now), "updated_by_name": None}
+         for i, (title, body) in enumerate(ast.literal_eval(_starting), start=1)]
+
 ROUTES = {
     "/health": {"status": "ok", "version": "preview"},
     "/auth/me": ME,
@@ -115,6 +125,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path in ROUTES:
             return self.send_json(ROUTES[path])
+        if path == "/admin/notes":
+            return self.send_json(sorted(NOTES, key=lambda note: note["title"]))
         if path == "/uploads/sample.svg":
             self.send_response(200)
             self.send_header("Content-Type", "image/svg+xml")
@@ -122,12 +134,42 @@ class Handler(SimpleHTTPRequestHandler):
             return self.wfile.write(SAMPLE_PHOTO)
         return super().do_GET()
 
+    def read_json(self):
+        return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+
+    def save_note(self, note_id=None):
+        data = self.read_json()
+        if not data.get("title", "").strip():
+            return self.send_json({"detail": "A note needs a title"}, 400)
+        note = next((n for n in NOTES if n["id"] == note_id), None)
+        if note is None:
+            note = {"id": max((n["id"] for n in NOTES), default=0) + 1}
+            NOTES.append(note)
+        note.update(title=data["title"].strip(), body=data.get("body", "").strip(),
+                    updated_at=iso(datetime.utcnow()), updated_by_name=ME["name"])
+        return self.send_json(note)
+
     def do_POST(self):
-        if self.path.split("?")[0] == "/auth/login":
+        path = self.path.split("?")[0]
+        if path == "/auth/login":
             return self.send_json({"access_token": "preview", "token_type": "bearer"})
+        if path == "/admin/notes":
+            return self.save_note()
         return self.send_json({"detail": "Preview only: nothing is saved"}, 400)
 
-    do_PUT = do_DELETE = do_POST
+    def do_PUT(self):
+        path = self.path.split("?")[0]
+        if path.startswith("/admin/notes/"):
+            return self.save_note(int(path.rsplit("/", 1)[1]))
+        return self.send_json({"detail": "Preview only: nothing is saved"}, 400)
+
+    def do_DELETE(self):
+        path = self.path.split("?")[0]
+        if path.startswith("/admin/notes/"):
+            note_id = int(path.rsplit("/", 1)[1])
+            NOTES[:] = [n for n in NOTES if n["id"] != note_id]
+            return self.send_json({"message": "Note deleted"})
+        return self.send_json({"detail": "Preview only: nothing is saved"}, 400)
 
 
 if __name__ == "__main__":
