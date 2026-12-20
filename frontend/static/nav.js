@@ -3,10 +3,11 @@
 (function renderNav() {
   const nav = document.getElementById("site-nav");
   if (!nav) return;
+  // [href, label, shorter label for the phone tab bar]
   const links = [
     ["gear.html", "Browse"],
     ["myloans.html", "My Loans"],
-    ["about.html", "How It Works"],
+    ["about.html", "How It Works", "Help"],
   ];
   // Set by getMe(); only decides whether to show the link; the server checks access.
   if (localStorage.getItem("isAdmin") === "true") links.push(["admin.html", "Admin"]);
@@ -15,8 +16,9 @@
   nav.innerHTML = `
     <a class="logo" href="gear.html">⛺ Gear <span class="version">v${VERSION}</span></a>
     <div class="links">
-      ${links.map(([href, label]) =>
-        `<a href="${href}" class="${href === current ? "current" : ""}">${label}</a>`).join("")}
-      <a href="#" onclick="logout(); return false;">Log out</a>
-    </div>`;
+      ${links.map(([href, label, short]) =>
+        `<a href="${href}" class="${href === current ? "current" : ""}">${short
+          ? `<span class="label-long">${label}</span><span class="label-short">${short}</span>` : label}</a>`).join("")}
+    </div>
+    <a href="#" class="logout" onclick="logout(); return false;">Log out</a>`;
 })();

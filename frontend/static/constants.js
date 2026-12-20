@@ -2,7 +2,7 @@
 
 // Shown in the nav. Bump on every significant release, together with VERSION
 // in backend/constants.py and the ?v= on script and stylesheet links.
-const VERSION = "3.1.3";
+const VERSION = "3.1.4";
 const LOCKER_LABELS = {
   outdoor: "Outdoor Locker",
   top: "Top Locker",

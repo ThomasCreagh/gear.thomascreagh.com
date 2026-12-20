@@ -38,10 +38,21 @@ def item_label(item: models.Item) -> str:
     return f"{label} — {item.description}" if item.description else label
 
 
+def days_overdue(loan: models.Loan) -> str:
+    days = (utcnow().date() - (loan.due_date - timedelta(seconds=1)).date()).days
+    return f"{days} day{'s' if days != 1 else ''}"
+
+
 def loan_rows(loan: models.Loan) -> list[tuple[str, str]]:
+    if loan.loan_type == "twall":
+        # One session at the wall, closed automatically after 24 hours, so a
+        # date range would suggest a two-day loan.
+        when = ("Date", loan.start_date.strftime("%a %d %b %Y") if loan.start_date else "—")
+    else:
+        when = ("Dates", f"{loan.start_date.strftime('%a %d %b %Y')} to {last_day(loan)}" if loan.start_date else last_day(loan))
     return [
         ("Type", "Trinity Wall" if loan.loan_type == "twall" else "Outdoor"),
-        ("Dates", f"{loan.start_date.strftime('%a %d %b %Y')} to {last_day(loan)}" if loan.start_date else last_day(loan)),
+        when,
         ("Lockers", ", ".join(LOCKER_LABELS.get(l, l) for l in loan.lockers or [])),
     ]
 
@@ -93,7 +104,8 @@ def send_overdue_reminders(db: Session, triggered_by: int | None) -> list[str]:
         items = [items_by_id[i] for i in dict.fromkeys(loan.item_ids or []) if i in items_by_id]
         summary.append([
             ("Borrower", borrower_label(loan.user) if loan.user else "?"),
-            ("Due", last_day(loan)),
+            ("Last day", last_day(loan)),
+            ("Overdue by", days_overdue(loan)),
             ("Lockers", ", ".join(LOCKER_LABELS.get(l, l) for l in loan.lockers or [])),
             ("Items", ", ".join(item_label(item) for item in items) or "(no items logged)"),
         ])

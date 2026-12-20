@@ -44,12 +44,13 @@ nav {
 }
 nav .logo { font-weight: 700; font-size: 1.05rem; color: var(--primary); text-decoration: none; display: flex; align-items: center; gap: 0.5rem; }
 nav .version { font-size: 0.7rem; font-weight: 600; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.45rem; }
-nav .links { display: flex; gap: 0.25rem; overflow-x: auto; }
-nav .links a {
+nav .links { display: flex; gap: 0.25rem; margin-left: auto; }
+nav .links a, nav .logout {
   color: var(--muted); text-decoration: none; white-space: nowrap;
   padding: 0.4rem 0.7rem; border-radius: 8px; font-size: 0.9rem; font-weight: 500;
 }
-nav .links a:hover { color: var(--text); background: var(--bg); }
+nav .links a:hover, nav .logout:hover { color: var(--text); background: var(--bg); }
+nav .label-short { display: none; }
 nav .links a.current { color: var(--text); background: var(--bg); font-weight: 600; }
 
 .container { max-width: 1000px; margin: 2rem auto; padding: 0 1rem; }
@@ -217,6 +218,20 @@ td .btn { margin: 0.1rem 0.1rem 0.1rem 0; }
 
 @media (max-width: 640px) {
   nav { padding: 0.6rem 0.75rem; }
-  nav .links a { padding: 0.35rem 0.5rem; font-size: 0.85rem; }
   .container { padding: 0 0.75rem; margin: 1rem auto; }
+
+  /* Phones: page links move to a tab bar fixed at the bottom, in thumb reach;
+     the top bar keeps the name, version and Log out. */
+  #site-nav { backdrop-filter: none; background: var(--surface); }  /* a filter would pin the fixed bar to the nav, not the screen */
+  #site-nav .links {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    margin: 0; gap: 0; justify-content: space-around;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 0.3rem 0.25rem calc(0.3rem + env(safe-area-inset-bottom));
+  }
+  #site-nav .links a { flex: 1; text-align: center; padding: 0.6rem 0.25rem; font-size: 0.85rem; }
+  #site-nav .label-long { display: none; }
+  #site-nav .label-short { display: inline; }
+  body:has(#site-nav) { padding-bottom: 4rem; }  /* keep page content clear of the bar */
+  .toast { bottom: 4.75rem; }
 }

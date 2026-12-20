@@ -92,6 +92,14 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual([c.args[0] for c in send.call_args_list], ["admin@example.com"])
         loan_rows = dict(send.call_args.args[1][0])
         self.assertEqual(loan_rows["Items"], "#007 Cam")
+        self.assertEqual(loan_rows["Overdue by"], "1 day")
+
+    def test_twall_email_shows_one_date_not_a_range(self):
+        loan = models.Loan(user_id=self.auto.id, item_ids=[], lockers=["top"], status="pending_review",
+                           loan_type="twall", start_date=utcnow(), due_date=utcnow() + timedelta(days=1))
+        rows = dict(notifications.loan_rows(loan))
+        self.assertIn("Date", rows)
+        self.assertNotIn(" to ", rows["Date"])
 
     @patch("services.notifications.send_overdue_summary")
     def test_nothing_overdue_sends_nothing(self, send):

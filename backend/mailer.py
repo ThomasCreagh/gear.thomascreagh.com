@@ -47,7 +47,8 @@ def send_account_created(email: str, password: str):
     send_email(email, "Your Gear Account", f"""
         <p>Your account at <a href="{SITE_URL}">gear.thomascreagh.com</a> has been created.</p>
         <p><b>Email:</b> {escape(email)}<br><b>Password:</b> {escape(password)}</p>
-        <p>If you ever need a new password, use <b>Forgot password?</b> on the login page.</p>
+        <p>Log in, then read <a href="{SITE_URL}/about.html">How It Works</a> to see how borrowing and returning gear works.
+        If you ever need a new password, use <b>Forgot password?</b> on the login page.</p>
     """)
 
 
@@ -55,6 +56,7 @@ def send_new_password(email: str, password: str):
     send_email(email, "Your new Gear password", f"""
         <p>Your password at <a href="{SITE_URL}">gear.thomascreagh.com</a> has been reset.</p>
         <p><b>Email:</b> {escape(email)}<br><b>New password:</b> {escape(password)}</p>
+        <p>Your old password no longer works. If you weren't expecting this, talk to Tom.</p>
     """)
 
 
@@ -87,7 +89,8 @@ def send_loan_decision(to: str, approved: bool, rows: list[tuple[str, str]]):
     # Codes are left out on purpose: they're shown on the site, not in inboxes.
     if approved:
         subject, message = "Your gear request was approved", \
-            f'<p>Your request was approved. <a href="{SITE_URL}/myloans.html">Open My Loans</a> to see your codes.</p>'
+            (f'<p>Your request was approved. <a href="{SITE_URL}/myloans.html">Open My Loans</a> to see your codes.</p>'
+             "<p>Log each item you take on the loan, and return everything on time.</p>")
     else:
         subject, message = "Your gear request was denied", \
             "<p>Your request was denied. Talk to Tom if you'd like to know why.</p>"

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — My Loans</title>
-  <link rel="stylesheet" href="static/style.css?v=3.1.3">
+  <link rel="stylesheet" href="static/style.css?v=3.1.4">
   <style>
     /* ── Step wizard ── */
     .wizard { display:flex; gap:0.5rem; margin-bottom:1.5rem; flex-wrap:wrap; }
@@ -264,9 +264,9 @@
   </div>
 </div>
 
-<script src="static/constants.js?v=3.1.3"></script>
-<script src="static/api.js?v=3.1.3"></script>
-<script src="static/nav.js?v=3.1.3"></script>
+<script src="static/constants.js?v=3.1.4"></script>
+<script src="static/api.js?v=3.1.4"></script>
+<script src="static/nav.js?v=3.1.4"></script>
 <script>
   requireAuth();
 
@@ -340,6 +340,16 @@
       : `<p style="color:var(--muted);font-size:0.9rem;padding:0.5rem 0">No past loans.</p>`;
   }
 
+  // Loans store calendar dates: the start at midnight, and the due date at
+  // midnight after the last booked day.
+  const shortDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+  const dayDate = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+  function loanDates(loan) {
+    const start = loan.start_date ? new Date(loan.start_date) : parseUtc(loan.created_at);
+    const last = new Date(new Date(loan.due_date).getTime() - 1);
+    return { range: start < last ? shortDate.formatRange(start, last) : shortDate.format(last), last };
+  }
+
   function renderTwallLoan(loan) {
     const isPendingReview = loan.status === "pending_review";
     const doorCodeHtml = !isPendingReview && loan.door_code ? `<div class="step-block"><div class="step-label">Trinity Wall door code</div><div class="code-card"><div class="code">${esc(loan.door_code)}</div></div></div>` : "";
@@ -350,7 +360,6 @@
 
     const codesHtml = isPendingReview
       ? `<div class="step-block">
-           <div class="step-label">Awaiting approval</div>
            <p style="font-size:0.85rem;color:var(--muted)">Your request has been sent to Tom for approval. Once approved, you can log the items you take.</p>
          </div>`
       : `<div class="step-block">
@@ -376,7 +385,7 @@
     if (loan.loan_type === "twall") return renderTwallLoan(loan);
 
     const isPendingReview = loan.status === "pending_review";
-    const due    = formatDueDate(loan.due_date);
+    const dates  = loanDates(loan);
     const overdue = loan.due_date && !isPendingReview && new Date(loan.due_date) < new Date();
     const lockerList = (loan.lockers || []).map(l => LOCKER_LABELS[l] || l).join(", ") || "—";
     const doorCodeHtml = !isPendingReview && loan.door_code ? `<div class="step-block"><div class="step-label">Trinity Wall door code</div><div class="code-card"><div class="code">${esc(loan.door_code)}</div></div></div>` : "";
@@ -393,7 +402,6 @@
     // Pending manual review banner
     const pendingBanner = isPendingReview
       ? `<div class="step-block">
-           <div class="step-label">Awaiting approval</div>
            <p style="font-size:0.85rem;color:var(--muted)">Your request has been sent to Tom for approval. Once approved, you can log the items you take.</p>
          </div>`
       : "";
@@ -425,7 +433,7 @@
       ? `<div class="step-block">
            <div class="step-label">Return gear</div>
            <p style="font-size:0.85rem;color:var(--muted);margin-bottom:0.75rem">
-             When you're back at the locker, get the codes to open it and return your gear.
+             Put everything back, upload a photo of each locker you used, then confirm.
            </p>
            ${(loan.lockers || []).map(locker => {
              const done = (loan.photos || []).some(p => p.locker === locker && p.photo_type === "return");
@@ -453,10 +461,9 @@
       <div class="loan-card" id="loan-card-${loan.id}">
         <div class="loan-header">
           <div>
-            <div class="loan-title">Loan #${loan.id} — ${lockerList}</div>
+            <div class="loan-title">🌄 Outdoor · ${lockerList}</div>
             <div class="loan-meta">
-              Due: ${due}${overdue ? ' <span style="color:var(--danger)">⚠ Overdue</span>' : ''}
-              · Started: ${parseUtc(loan.created_at).toLocaleDateString()}
+              ${dates.range} · return by the end of ${dayDate.format(dates.last)}${overdue ? ' <span style="color:var(--danger)">⚠ Overdue</span>' : ''}
             </div>
             ${loan.item_ids && loan.item_ids.length
               ? `<div class="loan-meta" style="margin-top:0.2rem">Items: ${loan.item_ids.map(itemName).join(", ")}</div>`
@@ -473,18 +480,17 @@
   }
 
   function renderPastLoan(loan) {
-    const due      = formatDueDate(loan.due_date);
-    const returned = loan.returned_at ? parseUtc(loan.returned_at).toLocaleDateString() : null;
+    const returned = loan.returned_at ? shortDate.format(parseUtc(loan.returned_at)) : null;
     const lockerList = (loan.lockers || []).map(l => LOCKER_LABELS[l] || l).join(", ") || "—";
     const names    = (loan.item_ids || []).map(itemName).join(", ") || "No items logged";
     return `
       <div class="card" style="margin-bottom:0.75rem;opacity:0.8">
         <div style="display:flex;justify-content:space-between;align-items:center">
           <div>
-            <strong style="font-size:0.9rem">${lockerList}</strong>
+            <strong style="font-size:0.9rem">${loan.loan_type === "twall" ? "🏔 Trinity Wall" : "🌄 Outdoor"} · ${lockerList}</strong>
             <div style="font-size:0.8rem;color:var(--muted);margin-top:0.15rem">${names}</div>
             <div style="font-size:0.75rem;color:var(--muted)">
-              Due ${due}${returned ? ` · Returned ${returned}` : ''}
+              ${loanDates(loan).range}${returned ? ` · returned ${returned}` : ''}
             </div>
           </div>
           <span class="badge ${loan.status === 'returned' ? 'badge-gray' : 'badge-red'}">
