@@ -240,10 +240,10 @@ class MiddlewareTests(unittest.TestCase):
     def test_timing_and_catalogue_compression(self):
         body = b'{"items": "' + b"sample catalogue " * 1000 + b'"}'
 
-        async def request(path):
+        async def request(path, content_type=b"application/json"):
             messages = []
             async def app(scope, receive, send):
-                await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+                await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", content_type), (b"content-length", str(len(body)).encode())]})
                 await send({"type": "http.response.body", "body": body})
             async def send(message):
                 messages.append(message)
@@ -258,6 +258,21 @@ class MiddlewareTests(unittest.TestCase):
         headers, uncompressed = asyncio.run(request("/loans/my"))
         self.assertNotIn(b"content-encoding", headers)
         self.assertEqual(uncompressed, body)
+        self.assertNotIn(b"cache-control", headers)
+
+    def test_pages_must_be_revalidated(self):
+        async def request(content_type):
+            messages = []
+            async def app(scope, receive, send):
+                await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", content_type)]})
+                await send({"type": "http.response.body", "body": b""})
+            async def send(message):
+                messages.append(message)
+            await PerformanceMiddleware(app)({"type": "http", "path": "/admin.html", "headers": []}, None, send)
+            return dict(messages[0]["headers"])
+
+        self.assertEqual(asyncio.run(request(b"text/html; charset=utf-8"))[b"cache-control"], b"no-cache")
+        self.assertNotIn(b"cache-control", asyncio.run(request(b"text/css")))
 
 
 if __name__ == "__main__":

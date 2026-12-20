@@ -1,4 +1,4 @@
-"""Measure application response time and compress catalogue JSON."""
+"""Measure response time, compress catalogue JSON, and stop browsers reusing stale pages."""
 
 from time import perf_counter
 
@@ -21,6 +21,10 @@ class PerformanceMiddleware:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers.append("Server-Timing", f"app;dur={(perf_counter() - started) * 1000:.1f}")
+                # Pages aren't versioned like scripts (?v=), so browsers must check for a
+                # newer copy each time; an unchanged page comes back as a small 304.
+                if headers.get("content-type", "").startswith("text/html") and "cache-control" not in headers:
+                    headers["Cache-Control"] = "no-cache"
             await send(message)
 
         # Compress the large catalogue responses; avoid spending CPU compressing
