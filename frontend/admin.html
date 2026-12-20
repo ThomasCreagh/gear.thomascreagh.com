@@ -35,6 +35,13 @@
     .modal input, .modal select { margin:0; }
     .modal-actions { display:flex; gap:0.5rem; margin-top:0.5rem; }
     .admin-search { margin:0 0 0.75rem; width:100%; }
+    /* Admin tables have many columns, so this page gets more width than the others. */
+    .container { max-width:1200px; }
+    /* Columns holding a badge or buttons take only the width they need; Name gets the rest. */
+    th.fit { width:1%; white-space:nowrap; }
+    td.fit { white-space:nowrap; }
+    .item-groups { font-size:0.75rem; color:var(--muted); margin-top:0.2rem; }
+    #tab-items th, #tab-items td { padding-left:0.5rem; padding-right:0.5rem; }
     .table-sort { border:0; background:none; padding:0; color:inherit; font:inherit; text-transform:inherit; letter-spacing:inherit; cursor:pointer; }
     .table-sort:hover { color:var(--accent); }
     .group-option {
@@ -265,14 +272,14 @@
     <div class="card">
       <table>
         <thead><tr>
-          <th><button class="table-sort" onclick="sortItems('tag')">Tag <span data-sort-arrow="tag"></span></button></th>
+          <th class="fit"><button class="table-sort" onclick="sortItems('tag')">Tag <span data-sort-arrow="tag"></span></button></th>
           <th><button class="table-sort" onclick="sortItems('name')">Name <span data-sort-arrow="name"></span></button></th>
-          <th><button class="table-sort" onclick="sortItems('category')">Category <span data-sort-arrow="category"></span></button></th>
+          <th class="fit"><button class="table-sort" onclick="sortItems('category')">Category <span data-sort-arrow="category"></span></button></th>
           <th><button class="table-sort" onclick="sortItems('age')">Age <span data-sort-arrow="age"></span></button></th>
-          <th><button class="table-sort" onclick="sortItems('locker')">Locker <span data-sort-arrow="locker"></span></button></th>
-          <th><button class="table-sort" onclick="sortItems('status')">Status <span data-sort-arrow="status"></span></button></th>
-          <th>Photo</th>
-          <th>Actions</th>
+          <th class="fit"><button class="table-sort" onclick="sortItems('locker')">Locker <span data-sort-arrow="locker"></span></button></th>
+          <th class="fit"><button class="table-sort" onclick="sortItems('status')">Status <span data-sort-arrow="status"></span></button></th>
+          <th class="fit">Photo</th>
+          <th class="fit">Actions</th>
         </tr></thead>
         <tbody id="items-table"></tbody>
       </table>
@@ -595,11 +602,11 @@
         <td data-label="Tag"><span class="badge badge-gray">#${esc(i.tag ?? '—')}</span></td>
         <td data-label="Name">
           ${esc(i.name)}
-          <div data-item-group-tags="${i.id}" style="display:flex;gap:0.3rem;flex-wrap:wrap;margin-top:0.35rem"></div>
+          <div class="item-groups" data-item-group-tags="${i.id}"></div>
         </td>
         <td data-label="Category">${i.category ? `<span class="badge badge-gray">${CATEGORY_LABELS[i.category] || i.category}</span>` : '—'}</td>
         <td data-label="Age">${gearAgeLabel(i.manufactured_date)}</td>
-        <td data-label="Locker">${i.locker ? `<span class="badge badge-gray">${LOCKER_LABELS[i.locker] || i.locker}</span>` : '—'}</td>
+        <td data-label="Locker">${i.locker ? `<span class="badge badge-gray">${(LOCKER_LABELS[i.locker] || i.locker).replace(/ Locker$/, "")}</span>` : '—'}</td>
         <td data-label="Status">${
           i.status === 'retired' ? '<span class="badge badge-gray">Retired</span>' :
           i.status === 'missing' ? '<span class="badge badge-yellow">Missing</span>' :
@@ -608,7 +615,7 @@
         <td data-label="Photo">
           ${i.image_path ? uploadImg(i.image_path, `alt="${esc(i.name)}" class="list-thumb" title="Open full size" onclick="openLightbox('/uploads/${i.image_path}')"`) : '—'}
         </td>
-        <td style="white-space:nowrap">
+        <td class="fit">
           ${i.status === 'active' ? `<button class="btn btn-sm btn-secondary" onclick="toggleItem(${i.id}, ${!i.available})">${i.available ? 'Mark Out' : 'Mark In'}</button>` : ''}
           <button class="btn btn-sm btn-primary" onclick="openEdit(${i.id})">Edit</button>
         </td>
@@ -681,7 +688,7 @@
       const names = gearGroups
         .filter(group => group.item_ids.includes(itemId))
         .map(group => group.name);
-      el.innerHTML = names.map(name => `<span class="badge badge-gray">⛺ ${esc(name)}</span>`).join("");
+      el.textContent = names.length ? `⛺ ${names.join(", ")}` : "";
     });
     restoreTableFilter("items-table", "items-search");
   }

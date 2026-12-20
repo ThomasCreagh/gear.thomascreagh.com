@@ -163,6 +163,10 @@ MAX_LOAN_DAYS=14
 
 No build step: FastAPI serves `frontend/` directly.
 
+To look at the pages without a database, `python3 scripts/preview_server.py` serves them with fake data
+on port 8765 (standard library only; nothing is saved). A local (git-ignored) `.claude/launch.json`
+entry running this script lets Claude Code start it and check UI changes in its browser pane.
+
 ---
 
 ## Tests
