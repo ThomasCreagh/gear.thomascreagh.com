@@ -77,6 +77,12 @@ CREATE TABLE IF NOT EXISTS notes (
     id SERIAL PRIMARY KEY,
     title VARCHAR NOT NULL,
     body TEXT NOT NULL DEFAULT '',
+    authors VARCHAR,
+    is_public BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMP,
     updated_by INTEGER REFERENCES users(id)
 );
+
+-- v3.3: note authors, and public notes members can read.
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS authors VARCHAR;
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE;

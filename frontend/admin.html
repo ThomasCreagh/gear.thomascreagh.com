@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gear — Admin</title>
-  <link rel="stylesheet" href="static/style.css?v=3.2">
+  <link rel="stylesheet" href="static/style.css?v=3.3">
   <style>
     .toggle { display:inline-flex; align-items:center; gap:0.4rem; font-size:0.8rem; cursor:pointer; }
     .toggle input { width:auto; margin:0; cursor:pointer; }
@@ -140,6 +140,9 @@
     <h2 id="note-modal-title">New note</h2>
     <label for="note-title">Title</label>
     <input type="text" id="note-title">
+    <label for="note-authors">Authors <span style="font-weight:normal;color:var(--muted)">(optional)</span></label>
+    <input type="text" id="note-authors" placeholder="e.g. Connor Doyle, Gear Officer 24/25">
+    <label class="toggle" style="font-size:0.85rem;margin-bottom:0.75rem"><input type="checkbox" id="note-public"> Members can see this note</label>
     <label for="note-body">Note</label>
     <textarea id="note-body" rows="12"></textarea>
     <div class="modal-actions">
@@ -397,7 +400,7 @@
       <h1>Notes</h1>
       <button type="button" class="btn btn-primary" onclick="openNote()">+ New Note</button>
     </div>
-    <p style="color:var(--muted);font-size:0.9rem">Shared by all admins: advice for the next gear officer, maintenance tips, crag beta.</p>
+    <p style="color:var(--muted);font-size:0.9rem">Advice for the next gear officer, maintenance tips, crag beta. Notes marked <b>Members</b> also appear on the members' Notes page; only admins can edit.</p>
     <input class="admin-search" id="notes-search" type="search" placeholder="Search notes…" aria-label="Search notes" oninput="filterNotes()">
     <div id="notes-list"></div>
   </div>
@@ -425,9 +428,9 @@
   </div>
 </div>
 
-<script src="static/constants.js?v=3.2"></script>
-<script src="static/api.js?v=3.2"></script>
-<script src="static/nav.js?v=3.2"></script>
+<script src="static/constants.js?v=3.3"></script>
+<script src="static/api.js?v=3.3"></script>
+<script src="static/nav.js?v=3.3"></script>
 <script>
   let me = null, allUsers = [], allItems = [], allLoans = [], gearGroups = [];
   let editingId = null;
@@ -1121,11 +1124,12 @@
   async function loadNotes() {
     allNotes = await apiFetch("/admin/notes");
     document.getElementById("notes-list").innerHTML = allNotes.map(note => `
-      <div class="card note" data-search="${esc(`${note.title} ${note.body}`.toLowerCase())}">
+      <div class="card note" data-search="${esc(`${note.title} ${note.authors || ""} ${note.body}`.toLowerCase())}">
         <div class="note-head">
-          <h3>${esc(note.title)}</h3>
+          <h3>${esc(note.title)} <span class="badge ${note.is_public ? 'badge-green' : 'badge-gray'}">${note.is_public ? 'Members' : 'Admins only'}</span></h3>
           <button class="btn btn-sm btn-secondary" onclick="openNote(${note.id})">Edit</button>
         </div>
+        ${note.authors ? `<p class="note-meta">By ${esc(note.authors)}</p>` : ""}
         <p class="note-body">${esc(note.body)}</p>
         <p class="note-meta">Updated ${note.updated_at ? parseUtc(note.updated_at).toLocaleDateString() : "—"}${note.updated_by_name ? ` by ${esc(note.updated_by_name)}` : ""}</p>
       </div>`).join("") || '<p style="color:var(--muted)">No notes yet.</p>';
@@ -1145,6 +1149,8 @@
     document.getElementById("note-modal-title").textContent = note ? "Edit note" : "New note";
     document.getElementById("note-title").value = note ? note.title : "";
     document.getElementById("note-body").value = note ? note.body : "";
+    document.getElementById("note-authors").value = note ? (note.authors || "") : (me.name || "");
+    document.getElementById("note-public").checked = note ? note.is_public : false;
     document.getElementById("note-delete").style.display = note ? "" : "none";
     document.getElementById("note-modal").classList.add("open");
     document.getElementById("note-title").focus();
@@ -1158,10 +1164,12 @@
   async function saveNote() {
     const title = document.getElementById("note-title").value.trim();
     const body = document.getElementById("note-body").value;
+    const authors = document.getElementById("note-authors").value;
+    const is_public = document.getElementById("note-public").checked;
     if (!title) return msg("A note needs a title.", true);
     try {
       const path = editingNoteId ? `/admin/notes/${editingNoteId}` : "/admin/notes";
-      await apiFetch(path, { method: editingNoteId ? "PUT" : "POST", body: JSON.stringify({ title, body }) });
+      await apiFetch(path, { method: editingNoteId ? "PUT" : "POST", body: JSON.stringify({ title, body, authors, is_public }) });
       msg(editingNoteId ? "✓ Note saved." : "✓ Note added.");
       closeNote();
       await loadNotes();

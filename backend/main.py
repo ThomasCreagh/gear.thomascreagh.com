@@ -22,7 +22,7 @@ from config import read_secret
 from constants import VERSION
 from database import engine, SessionLocal
 from middleware import PerformanceMiddleware
-from routers import users, items, loans, admin
+from routers import users, items, loans, admin, notes
 from services.errors import report_error
 from services.notes import add_starting_notes
 from services.notifications import send_overdue_reminders
@@ -59,6 +59,8 @@ if engine.dialect.name == "postgresql":
         connection.execute(text("ALTER TABLE loans ADD COLUMN IF NOT EXISTS locker_codes JSONB"))
         connection.execute(text("ALTER TABLE loans ADD COLUMN IF NOT EXISTS start_date TIMESTAMP"))
         connection.execute(text("ALTER TABLE loans ADD COLUMN IF NOT EXISTS trip JSONB"))
+        connection.execute(text("ALTER TABLE notes ADD COLUMN IF NOT EXISTS authors VARCHAR"))
+        connection.execute(text("ALTER TABLE notes ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE"))
         connection.execute(text("ALTER TABLE gear_groups ADD COLUMN IF NOT EXISTS image_path VARCHAR"))
         connection.execute(text("ALTER TABLE gear_groups ADD COLUMN IF NOT EXISTS group_ids JSONB NOT NULL DEFAULT '[]'::jsonb"))
         # Loans created before the trust-based flow used this intermediate state.
@@ -149,6 +151,7 @@ app.include_router(users.router)
 app.include_router(items.router)
 app.include_router(loans.router)
 app.include_router(admin.router)
+app.include_router(notes.router)
 
 
 @app.get("/health")

@@ -89,10 +89,11 @@ SAMPLE_PHOTO = b"""<svg xmlns="http://www.w3.org/2000/svg" width="400" height="3
 # The real starting notes, read from the backend source without importing it
 # (that would need SQLAlchemy).
 _notes_source = (Path(__file__).resolve().parents[1] / "backend" / "services" / "notes.py").read_text()
-_starting = next(node.value for node in ast.parse(_notes_source).body
-                 if isinstance(node, ast.Assign) and node.targets[0].id == "STARTING_NOTES")
-NOTES = [{"id": i, "title": title, "body": body, "updated_at": iso(now), "updated_by_name": None}
-         for i, (title, body) in enumerate(ast.literal_eval(_starting), start=1)]
+_constants = {node.targets[0].id: ast.literal_eval(node.value) for node in ast.parse(_notes_source).body
+              if isinstance(node, ast.Assign) and node.targets[0].id in ("STARTING_NOTES", "STARTING_AUTHORS")}
+NOTES = [{"id": i, "title": title, "body": body, "authors": _constants["STARTING_AUTHORS"], "is_public": public,
+          "updated_at": iso(now), "updated_by_name": None}
+         for i, (title, public, body) in enumerate(_constants["STARTING_NOTES"], start=1)]
 
 ROUTES = {
     "/health": {"status": "ok", "version": "preview"},
@@ -127,6 +128,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(ROUTES[path])
         if path == "/admin/notes":
             return self.send_json(sorted(NOTES, key=lambda note: note["title"]))
+        if path == "/notes":
+            return self.send_json(sorted((n for n in NOTES if n["is_public"]), key=lambda note: note["title"]))
         if path == "/uploads/sample.svg":
             self.send_response(200)
             self.send_header("Content-Type", "image/svg+xml")
@@ -146,6 +149,7 @@ class Handler(SimpleHTTPRequestHandler):
             note = {"id": max((n["id"] for n in NOTES), default=0) + 1}
             NOTES.append(note)
         note.update(title=data["title"].strip(), body=data.get("body", "").strip(),
+                    authors=data.get("authors", "").strip() or None, is_public=bool(data.get("is_public")),
                     updated_at=iso(datetime.utcnow()), updated_by_name=ME["name"])
         return self.send_json(note)
 

@@ -164,6 +164,9 @@ class Note(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, nullable=False)
     body = Column(Text, nullable=False, default="")
+    authors = Column(String)  # free text, e.g. "Connor Doyle, Gear Officer 24/25"
+    # Private notes are for admins only; public ones also appear on the members' Notes page.
+    is_public = Column(Boolean, nullable=False, default=False, server_default="false")
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
     updated_by = Column(Integer, ForeignKey("users.id"))
 

@@ -188,11 +188,22 @@ class LockerCodeUpdate(BaseModel):
 class NoteIn(BaseModel):
     title: str
     body: str = ""
+    authors: str = ""
+    is_public: bool = False
 
 
-class NoteOut(BaseModel):
+class PublicNoteOut(BaseModel):
+    """What members see: no record of which admin last edited it."""
     id: int
     title: str
     body: str
+    authors: Optional[str] = None
     updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class NoteOut(PublicNoteOut):
+    is_public: bool
     updated_by_name: Optional[str] = None   # name or email of whoever last saved it

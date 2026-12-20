@@ -7,6 +7,7 @@
   const links = [
     ["gear.html", "Browse"],
     ["myloans.html", "My Loans"],
+    ["notes.html", "Notes"],
     ["about.html", "How It Works", "Help"],
   ];
   // Set by getMe(); only decides whether to show the link; the server checks access.

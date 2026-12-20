@@ -1,4 +1,4 @@
-"""Admin notes: create, edit, delete, who may use them, and the starting tips.
+"""Notes: admins create, edit and delete them; members read the public ones.
 
 Run from the repository root: python -m unittest discover -s backend/tests -v
 """
@@ -14,11 +14,11 @@ os.environ["SMTP_HOST"] = ""  # never send real email
 
 from fastapi import HTTPException
 from database import Base, engine, SessionLocal
-from auth import get_admin_user
+from auth import get_admin_user, get_current_user
 import models
 import schemas
-from routers import admin
-from services.notes import STARTING_NOTES, add_starting_notes
+from routers import admin, notes
+from services.notes import STARTING_AUTHORS, STARTING_NOTES, add_starting_notes
 
 
 class NoteTests(unittest.TestCase):
@@ -26,7 +26,8 @@ class NoteTests(unittest.TestCase):
         Base.metadata.create_all(engine)
         self.db = SessionLocal()
         self.admin = models.User(email="admin@example.com", name="Tom", password_hash="x", role="admin")
-        self.db.add(self.admin)
+        self.member = models.User(email="member@example.com", password_hash="x")
+        self.db.add_all([self.admin, self.member])
         self.db.commit()
 
     def tearDown(self):
@@ -46,6 +47,27 @@ class NoteTests(unittest.TestCase):
         admin.delete_note(note.id, self.db, self.admin)
         self.assertEqual(admin.list_notes(self.db, self.admin), [])
         self.assertEqual(self.actions(), ["note_created", "note_updated", "note_deleted"])
+
+    def test_authors_and_visibility_saved(self):
+        note = admin.create_note(schemas.NoteIn(title="Dalkey", body="Bring slings", authors=" Sam, Alex ", is_public=True),
+                                 self.db, self.admin)
+        self.assertEqual((note.authors, note.is_public), ("Sam, Alex", True))
+        note = admin.update_note(note.id, schemas.NoteIn(title="Dalkey", authors=""), self.db, self.admin)
+        self.assertEqual((note.authors, note.is_public), (None, False))  # private unless ticked
+
+    def test_members_see_only_public_notes(self):
+        admin.create_note(schemas.NoteIn(title="Locker policy"), self.db, self.admin)
+        admin.create_note(schemas.NoteIn(title="Dalkey", authors="Sam", is_public=True), self.db, self.admin)
+        public = notes.list_public_notes(self.db, self.member)
+        self.assertEqual([note.title for note in public], ["Dalkey"])
+        self.assertEqual(len(admin.list_notes(self.db, self.admin)), 2)
+
+    def test_members_route_needs_login_but_not_admin(self):
+        route = next(route for route in notes.router.routes if route.path == "/notes")
+        self.assertEqual(route.methods, {"GET"})
+        calls = [dep.call for dep in route.dependant.dependencies]
+        self.assertIn(get_current_user, calls)
+        self.assertNotIn(get_admin_user, calls)
 
     def test_note_needs_a_title(self):
         with self.assertRaises(HTTPException):
@@ -69,6 +91,9 @@ class NoteTests(unittest.TestCase):
         self.assertEqual(len(titles), len(STARTING_NOTES))
         self.assertEqual(titles, sorted(titles))
         self.assertEqual(titles[0], "About these notes")
+        public = [note.title for note in notes.list_public_notes(self.db, self.member)]
+        self.assertTrue(public and all(title.startswith("Crag: ") for title in public))
+        self.assertTrue(all(note.authors == STARTING_AUTHORS for note in admin.list_notes(self.db, self.admin)))
 
 
 if __name__ == "__main__":

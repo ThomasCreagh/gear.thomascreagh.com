@@ -195,15 +195,19 @@ def audit_log(limit: int = 100, db: Session = Depends(get_db), developer: models
 
 def note_out(note: models.Note) -> schemas.NoteOut:
     editor = note.editor
-    return schemas.NoteOut(id=note.id, title=note.title, body=note.body, updated_at=note.updated_at,
+    return schemas.NoteOut(id=note.id, title=note.title, body=note.body, authors=note.authors,
+                           is_public=note.is_public, updated_at=note.updated_at,
                            updated_by_name=(editor.name or editor.email) if editor else None)
 
 
-def clean_note(note: schemas.NoteIn) -> tuple[str, str]:
+def apply_note(db_note: models.Note, note: schemas.NoteIn, admin: models.User):
     title = note.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="A note needs a title")
-    return title, note.body.strip()
+    db_note.title, db_note.body = title, note.body.strip()
+    db_note.authors = note.authors.strip() or None
+    db_note.is_public = note.is_public
+    db_note.updated_by = admin.id
 
 
 def get_note_or_404(db: Session, note_id: int) -> models.Note:
@@ -221,11 +225,12 @@ def list_notes(db: Session = Depends(get_db), admin: models.User = Depends(get_a
 
 @router.post("/notes", response_model=schemas.NoteOut)
 def create_note(note: schemas.NoteIn, db: Session = Depends(get_db), admin: models.User = Depends(get_admin_user)):
-    title, body = clean_note(note)
-    db_note = models.Note(title=title, body=body, updated_by=admin.id)
+    db_note = models.Note()
+    apply_note(db_note, note, admin)
     db.add(db_note)
     db.flush()
-    db.add(models.AuditLog(user_id=admin.id, action="note_created", details=f"Note {db_note.id}: {title}"))
+    db.add(models.AuditLog(user_id=admin.id, action="note_created",
+                           details=f"Note {db_note.id}: {db_note.title} ({'public' if db_note.is_public else 'private'})"))
     db.commit()
     db.refresh(db_note)
     return note_out(db_note)
@@ -234,9 +239,9 @@ def create_note(note: schemas.NoteIn, db: Session = Depends(get_db), admin: mode
 @router.put("/notes/{note_id}", response_model=schemas.NoteOut)
 def update_note(note_id: int, note: schemas.NoteIn, db: Session = Depends(get_db), admin: models.User = Depends(get_admin_user)):
     db_note = get_note_or_404(db, note_id)
-    db_note.title, db_note.body = clean_note(note)
-    db_note.updated_by = admin.id
-    db.add(models.AuditLog(user_id=admin.id, action="note_updated", details=f"Note {note_id}: {db_note.title}"))
+    apply_note(db_note, note, admin)
+    db.add(models.AuditLog(user_id=admin.id, action="note_updated",
+                           details=f"Note {note_id}: {db_note.title} ({'public' if db_note.is_public else 'private'})"))
     db.commit()
     db.refresh(db_note)
     return note_out(db_note)

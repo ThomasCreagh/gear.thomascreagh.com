@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gear — Notes</title>
+  <link rel="stylesheet" href="static/style.css?v=3.3">
+  <style>
+    .notes { max-width: 720px; }
+    .notes .lead { color: var(--muted); margin-bottom: 1rem; }
+    .note h2 { font-size: 1.05rem; margin: 0; }
+    .note-meta { font-size: 0.8rem; color: var(--muted); margin: 0.2rem 0 0; }
+    .note-body { white-space: pre-wrap; font-size: 0.95rem; margin: 0.6rem 0 0; }  /* keep the line breaks admins typed */
+  </style>
+</head>
+<body>
+<nav id="site-nav"></nav>
+
+<div class="container notes">
+  <h1>Notes</h1>
+  <p class="lead">Tips and crag beta from the club's gear officers.</p>
+  <div class="alert alert-error" id="error"></div>
+  <input type="search" id="notes-search" placeholder="Search notes…" aria-label="Search notes" oninput="filterNotes()">
+  <div id="notes-list"></div>
+</div>
+
+<script src="static/constants.js?v=3.3"></script>
+<script src="static/api.js?v=3.3"></script>
+<script src="static/nav.js?v=3.3"></script>
+<script>
+  requireAuth();
+
+  async function loadNotes() {
+    try {
+      const notes = await apiFetch("/notes");
+      document.getElementById("notes-list").innerHTML = notes.map(note => `
+        <div class="card note" data-search="${esc(`${note.title} ${note.authors || ""} ${note.body}`.toLowerCase())}">
+          <h2>${esc(note.title)}</h2>
+          ${note.authors ? `<p class="note-meta">By ${esc(note.authors)}</p>` : ""}
+          <p class="note-body">${esc(note.body)}</p>
+        </div>`).join("") || '<p style="color:var(--muted)">No notes yet.</p>';
+    } catch (e) { showError(document.getElementById("error"), e.message); }
+  }
+
+  function filterNotes() {
+    const query = document.getElementById("notes-search").value.trim().toLowerCase();
+    document.querySelectorAll("#notes-list .note").forEach(card => {
+      card.style.display = card.dataset.search.includes(query) ? "" : "none";
+    });
+  }
+
+  loadNotes();
+</script>
+</body>
+</html>

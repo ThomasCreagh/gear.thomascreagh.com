@@ -1,7 +1,7 @@
 """Shared domain values used by the API and database models."""
 
 # Bump on every significant release; also update VERSION in frontend/static/constants.js.
-VERSION = "3.2"
+VERSION = "3.3"
 
 LOCKERS = ["outdoor", "top", "bottom", "pad"]
 LOCKER_LABELS = {
